@@ -16,7 +16,7 @@ leave no record. Check that the file belongs to this invocation before using a p
 
 - Without -t, read WORK_DIR/status.json.
 - With -t ID, read WORK_DIR/ID/status.json.
-- schema_version is required. The current version is 3.
+- schema_version is required. The current version is 1.
 - Treat an unknown schema_version as unreadable until the reader is updated.
 - Optional fields are omitted rather than null. Test key presence.
 
@@ -33,21 +33,38 @@ leave no record. Check that the file belongs to this invocation before using a p
 | detectors | object, absent | Available successful detected values grouped by unit name |
 | params | object, absent | Accepted parameter set: uppercase names mapped to string values |
 | profile | string, absent | Selected profile category |
+| slice | object, absent | Recorded `-s`/`-e` selection, with optional `start_step` and `end_step` strings |
 | lifecycle_hooks | object, absent | Hook execution records |
 | steps | object | Step and scattered-instance records keyed by step or step/item key |
 | version_fingerprint | object, absent | engine_version and pipeline_version used for resume |
-| input_fingerprint | string, absent | Input-tree stat fingerprint used to prevent resume across different input trees |
+| input_fingerprint | string, absent | Stat fingerprint of the tracked inputs used for cache and resume |
 | collections | object, absent | Parsed collection digests keyed by collection name |
 | failure | object, absent | Run-level failure with code and message, often during setup |
-| cancelled_by | string, absent | Signal name such as SIGINT |
+| stop_cause | string, absent | Signal name such as `SIGINT`, or `LEASE_LOSS` |
 | cache_bindings | object, absent | Adopted cache marker paths mapped to identity hashes |
+| cache_observations | object, absent | Observed cache marker paths mapped to objects with `cache_key` and `generation` |
 
-The top-level status is completed only when the run and all required teardown work succeed. A
-cancelled run finalizes as failed and sets cancelled_by. Ordinary step failures are recorded on
-their step; failure records an error reported by the run layer, including setup failures.
+Read the top-level status to decide whether the run succeeded. A completed run can coexist with
+failed step rows: each failure must have transferred responsibility to a direct depends_on handler
+using one_failed or all_failed in the same phase. Main-DAG handlers cannot handle teardown failures,
+and teardown handlers cannot handle main-DAG failures. A failed handler must itself be handled;
+skipped, cached, and cancelled handlers do not count. Gather-only edges and all other trigger rules
+do not handle failures. Handled teardown failures remain in the step records.
+
+A cancelled run finalizes as failed and sets stop_cause. Lease loss also records its renewal failure
+in `failure`. Step failure rows retain their status,
+exit code, and error details after handling; failure records an error reported by the run layer,
+including setup failures. An unhandled main-DAG failure takes precedence. With no such failure,
+the first unhandled teardown failure in step-name order supplies the exit code. Terminal hooks
+follow the final run outcome; on_error still reports resolved errors even when later handled.
 
 An empty params object means the run accepted a parameter set with no parameters. An absent
 params field means no resolved set was accepted; it cannot supply a resume baseline.
+
+A present slice records the endpoints used to select the run. Resume applies those endpoints to the
+current manifest, so new steps inside the range participate and steps outside it remain excluded.
+If a recorded endpoint was removed, resume is refused. An absent slice means the run used the full
+manifest.
 
 ## Step Status
 
@@ -63,7 +80,7 @@ Each value in steps has:
 | error | string, absent | Failure text |
 | duration_ms | integer, absent | Elapsed time across attempts, including retry delays |
 | attempts | integer, absent | Final attempt number; absent for a single attempt |
-| skip_reason | string, absent | user, resume, filtered, or cancelled |
+| skip_reason | string, absent | user, resume, filtered, cancelled, or fail_fast |
 | resolved_error | object, absent | Error definition resolved from the exit code |
 | teardown | boolean, absent | Present and true for a teardown step |
 | collection | string, absent | Collection for a scattered step or item |
@@ -71,15 +88,16 @@ Each value in steps has:
 | items | array, absent | Aggregate scattered-step item summaries |
 
 cached means outputs exist and were reused. skipped means no process ran; inspect skip_reason.
-The filtered and cancelled reasons do not imply outputs exist. The user reason assumes outputs are available without verifying them; resume retains prior
-completed results. Neither is a fresh output check.
+The filtered, cancelled, and fail_fast reasons do not imply outputs exist. The user reason assumes
+outputs are available without verifying them; resume preserves the skip decision, but does not count
+that step as a retained completed result. This is not a fresh output check.
 
 ## Scattered Steps
 
 A scattered step has one aggregate row keyed by its logical step name and one item row per item.
 The aggregate row has collection and items, and no item_id. Each item row has item_id and
 collection. The items array preserves collection-file order. Its optional fields include exit_code and
-skip_reason (user, resume, filtered, or cancelled). A completed item can look like:
+skip_reason (user, resume, filtered, cancelled, or fail_fast). A completed item can look like:
 
 ~~~json
 {
@@ -90,8 +108,11 @@ skip_reason (user, resume, filtered, or cancelled). A completed item can look li
 }
 ~~~
 
-The item id is the original value from the collection file. The key used in the steps object is
-an encoded filesystem-safe item key and is not the id. Derive per-item paths from ITEM_DIR rather than item_id.
+Match a fixture or collection row by its original `item_id`. Its key in `steps` has the form
+`<step>/<item-key>`. For example, the process log for `count/west` is `logs/count/west.log`
+under the task's output directory. For a step name containing spaces or other characters outside
+`[A-Za-z0-9._-]`, look for underscores in their place on disk. Scalar steps have one log directly
+under `logs/`.
 
 ## Detector Records
 
@@ -141,14 +162,14 @@ failure can describe a setup failure:
 {"code": "missing_required_param", "message": "Parameter 'SAMPLE' has no value"}
 ~~~
 
-version_fingerprint contains:
+version_fingerprint contains the version strings recorded for this invocation:
 
 ~~~json
-{"engine_version": "1.11.0", "pipeline_version": "1.0.0"}
+{"engine_version": "<engine-version>", "pipeline_version": "<pipeline-version>"}
 ~~~
 
-Use input_fingerprint and collections to explain a refused resume. Do not infer cache validity
-from timestamps; use the status and cache result.
+Resume compares input_fingerprint and collections to report drift. The new record describes this
+invocation. A step skipped by resume can retain an output produced under earlier values.
 
 ## Consumer Rules
 
