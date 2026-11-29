@@ -8,8 +8,8 @@ reference ships in a scaffold as `stdlib/CONTRACT.md`.
 | Variable | Meaning |
 | --- | --- |
 | `INPUT_DIR` | Input directory from `-i` |
+| `WORK_DIR` | Work directory from `-w`, shared by task IDs and the cache |
 | `OUT_DIR` | Run output directory, including the task id when supplied |
-| `WORK_DIR` | Work directory passed with `-w` |
 | `TMP_DIR` | Scratch; cleanup is attempted on handled exit unless `--keep-tmp` was supplied |
 | `LOG_DIR` | Run log directory |
 | `FLOWRS_PIPELINE_NAME` | Pipeline name from `[pipeline].name` |
@@ -20,35 +20,49 @@ reference ships in a scaffold as `stdlib/CONTRACT.md`.
 | `FLOWRS_VERBOSITY` | Console verbosity, `0` to `3` |
 | `FLOWRS_ERROR_MAP` | JSON mapping declared and built-in error names to exit codes |
 
-Pipeline name and version are available before parameter resolution, including in detectors and
-`on_start` hooks. They preserve the manifest values and replace any inherited environment values.
-For example, Bash scripts can use `"${FLOWRS_PIPELINE_NAME} ${FLOWRS_PIPELINE_VERSION}"` in reports.
+Ordinary inherited variables pass through to child processes. FlowRs replaces its own runtime
+values for the current run and unit. Conditional variables such as `TASKID` and the item variables
+are absent when they do not apply. `PATH` puts the pipeline's `bin/` first and keeps the inherited
+path after it. Python and R search paths similarly put pipeline libraries before inherited paths.
 
-Resolved parameters are exported under uppercase names: `[params.min_quality]` becomes
-`MIN_QUALITY`. Before detection, FlowRs resolves parameters without profile overrides whose values
-come from `-p`/`-c`, a resume baseline, or a default with no detector. Readonly parameters use their
-current manifest default. Types, enums, bounds, and the readonly gate are checked before export.
-Every detector receives the same snapshot, even when detectors run in separate batches.
+The pipeline name and version are available before parameter resolution, including in detectors and
+`on_start` hooks. FlowRs uses the manifest values, replacing any inherited environment values. A
+Bash script can include them in a report with `"${FLOWRS_PIPELINE_NAME} ${FLOWRS_PIPELINE_VERSION}"`.
 
-Missing parameters that cannot be supplied by detection or profile selection are reported together
-before detection starts. Parameters with profile overrides and unsupplied parameters with detectors
-(including those with a fallback default) are absent from the snapshot. Inherited environment values
-for these names are removed. Detector answers are not passed to other detectors. Final resolution
-selects the profile and checks remaining required values and cross-parameter constraints.
+FlowRs exports resolved parameters as uppercase environment variables. For example,
+`[params.min_quality]` becomes `MIN_QUALITY`. Inherited variables do not supply parameter values.
+FlowRs resolves them from `-p`/`-c`, resume data, detector answers, and manifest defaults. Parameter
+names that collide with runtime, system, or language variables are rejected.
 
-`on_start` runs before detection and receives this same settled snapshot. Parameters that depend on
-detector answers or profile selection remain absent until later hooks. If parameter preparation
-fails, `on_start` and `on_failure` receive no parameters. Do not put secrets in parameters;
-resolved values are saved in `status.json.params`.
+Before detection, FlowRs prepares a parameter snapshot. It includes parameters without profile
+overrides when their values come from `-p`/`-c`, a resume baseline, or a default with no detector.
+Readonly parameters use the defaults in the current manifest. FlowRs checks types, enums, bounds,
+and readonly rules before exporting values. Every detector receives the same snapshot, even when
+detectors start at different times.
+
+Before detectors run, FlowRs reports together any missing parameters that do not depend on detection
+or profile selection. Parameters with profile overrides are absent from the snapshot. So are
+unsupplied parameters with detectors, even when they have a fallback default. FlowRs removes
+inherited values for every declared parameter before applying the snapshot, so an unresolved
+parameter cannot be filled by the caller's environment. Detector answers are not passed to other
+detectors. Final resolution selects the profile and checks any remaining required values and
+cross-parameter constraints.
+
+`on_start` runs before detection and receives the same snapshot. Parameters that need detector
+answers or profile selection are absent. `on_error` sees parameters according to when the failure
+happens. A detector failure happens before final resolution, so the hook receives the snapshot. A
+step failure happens after resolution, so the hook receives the complete parameter set. If parameter
+preparation fails, `on_start` and `on_failure` receive no parameters.
+
+FlowRs saves resolved parameter values in `status.json.params`.
 
 ## Hook scope and outcome
 
-Hooks are lifecycle scripts for author-defined side effects, such as notifications, audit records,
-metrics, or external cleanup. The hook owns that operation and should exit nonzero when it fails.
-FlowRs owns the execution boundary: it launches the hook, captures stdout and stderr, records exit
-0 as `completed` and a nonzero exit as `failed`, and reports a warning. A wrapper that catches an
-internal error and returns 0 is therefore recorded as completed. Hook failure still does not change
-the pipeline result; use a step or teardown step when the work must produce pipeline inputs or its
+Use hooks for lifecycle side effects such as notifications, audit records, metrics, or external
+cleanup. Make a hook exit nonzero when its operation fails. FlowRs launches it, captures stdout and
+stderr, records exit 0 as `completed` and a nonzero exit as `failed`, then reports a warning. Hook
+failures do not change the pipeline result. A wrapper that catches an internal error and returns 0 is
+recorded as completed. Use a regular or teardown step when work must produce pipeline inputs or its
 failure must fail the run.
 
 Pass `THREADS` to tools that support a thread option. Native pools such as OpenMP, BLAS,
@@ -62,8 +76,8 @@ These engine variables are absent when they do not apply.
 | Variable | Present when |
 | --- | --- |
 | `TASKID` | `-t` was supplied |
-| `CACHE_DIR` | The pipeline declares `cache_dir` |
-| `ITEM_DIR` | This is an item execution of a scattered step |
+| `ITEM_OUT` | This is an item execution of a scattered step; shared by steps over that item |
+| `ITEM_TMP` | This is an item execution of a scattered step; scratch unique to this step and item |
 | `FLOWRS_COLLECTION` | This step scatters; identifies the collection |
 | `FLOWRS_ITEM_ID` | This step scatters; holds the original item id |
 | `FLOWRS_ITEM_INDEX` | This step scatters; holds its zero-based collection position |
@@ -71,19 +85,23 @@ These engine variables are absent when they do not apply.
 | `FLOWRS_GATHER_MANIFEST` | This step gathers; points to the list of gathered instances |
 
 Use `${TASKID:-}` in Bash when the task id is optional. Read item data from
-`FLOWRS_ITEM_FILE`; build output paths from `ITEM_DIR` rather than the item id. The engine
-creates `ITEM_DIR` before the item runs.
+`FLOWRS_ITEM_FILE`, and build item output paths from `ITEM_OUT` rather than the item id. FlowRs
+creates `ITEM_OUT` and `ITEM_TMP` before each scattered step-item execution. Use `ITEM_TMP` for
+scratch unique to that step and item. It is inside `TMP_DIR` and follows the same cleanup policy.
 
 ## Paths and language setup
 
-Scripts run in the directory from which `flowrs` was launched. Use the supplied directories
-instead of relative paths for data and outputs.
+Scripts start in the directory from which `flowrs` was launched. Use the supplied directories for
+input, output, and scratch paths instead of relying on the current working directory.
 
-Manifest `outputs` accept a leading `${OUT_DIR}`, `${WORK_DIR}`, or `${TMP_DIR}`, or an absolute
-path. A cached scalar output must be below `${CACHE_DIR}` so a cache hit can restore it. Scattered
-outputs must be below `${ITEM_DIR}`; the root itself is not an output. Unknown variables,
-additional variables, and `.` or `..` components are rejected. Steps sharing an item directory
-must declare distinct, non-overlapping output paths.
+In the manifest, declare scalar outputs below `${OUT_DIR}` and scattered outputs below `${ITEM_OUT}`.
+The directory itself is not an output. `TMP_DIR` and `ITEM_TMP` hold temporary files, so they cannot
+be declared outputs. Every cached step must declare at least one output. FlowRs rejects unknown or
+additional variables, reserved first path segments under `OUT_DIR`, and `.` or `..` path components.
+Distinct scalar steps cannot overlap under `${OUT_DIR}`; distinct scattered steps over the same
+collection cannot overlap under `${ITEM_OUT}`. One uncached step may declare overlapping paths of
+its own, but a cached step's outputs must not overlap because cache transport processes each
+declaration independently.
 See the [step reference](manifest-reference.md#stepsname--the-unit-of-work).
 
 The pipeline's `bin/` precedes the existing `PATH`. Python's module path includes
@@ -92,20 +110,25 @@ R directories. Existing search paths are preserved.
 
 Bash loads the shipped helpers through `BASH_ENV` when the file exists. R startup loads them
 through `R_PROFILE_USER` when present, unless startup options disable it. Python scripts import
-`flowrs`; C++ steps include `flowrs.hpp` at build time. See [Stdlib](stdlib.md).
+`flowrs`; C++ steps include `flowrs.hpp` at build time. See the [standard library guide](stdlib.md).
 
 ## Logs
 
-Scalar step logs are `logs/<step>.log`; scattered logs are `logs/<step>/<item-key>.log`.
-Detectors use `logs/detectors/<script-stem>.log`, and hooks use
-`logs/hooks/<phase>/<script-stem>.log`; script extensions are omitted from these names.
+Log paths vary by unit.
 
-Logs capture stdout and stderr, including stdlib debug and trace messages that console verbosity
-hides. Use `-v` for debug or `-vv` for trace on the console. Stdout and stderr can interleave;
-use one stream when diagnostic order matters. Stdout is streamed directly to the unit log, while
-stderr is streamed to the same file and scanned for tagged lines. The engine keeps at most 64 KiB
-of any one stderr line in memory for tag parsing and excerpts; the complete bytes still remain in
-the log, and an oversized line is not interpreted as a detector claim. A failure writing or
-flushing the unit log fails the unit with an engine I/O error after the child has been drained.
+- Scalar steps write to `logs/<step>.log`.
+- Scattered steps write to `logs/<step>/<item-key>.log`.
+- Detectors write to `logs/detectors/<script-stem>.log`.
+- Hooks write to `logs/hooks/<phase>/<script-stem>.log`.
+
+Log filenames omit script extensions. Logs capture stdout and stderr, including stdlib debug and
+trace messages that may be hidden from the console. Use `-v` to show debug messages or `-vv` to show
+trace messages there.
+
+Stdout and stderr can interleave, so use one stream when diagnostic order matters. FlowRs writes
+both streams to the unit log and scans stderr for tagged lines. It keeps at most 64 KiB of a stderr
+line in memory for tag parsing and excerpts. The complete line remains in the log, but an oversized
+line is not interpreted as a detector claim. If FlowRs cannot write or flush a unit log, the unit
+fails with an engine I/O error after its child process is drained.
 
 See [Read the result](getting-started.md#read-the-result) for the run files.
