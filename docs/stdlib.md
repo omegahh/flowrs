@@ -1,16 +1,17 @@
-# The stdlib
+# Use the standard library
 
-The scaffold supplies logging, config access, error reporting, command helpers, and input-health
-checks for Bash, Python, R, and C++. The detailed API reference is `stdlib/CONTRACT.md`.
+Every scaffold includes a standard library for Bash, Python, R, and C++. It provides logging,
+configuration access, error reporting, command helpers, and input-health checks. The full API
+reference is `stdlib/CONTRACT.md`.
 
 ## Load the helpers
 
 | Language | Setup |
 | --- | --- |
-| Bash | FlowRs sets `BASH_ENV` when `stdlib/bash/flowrs.sh` exists; non-interactive Bash loads it |
-| Python | Import `flowrs`; FlowRs prepares `PYTHONPATH` |
-| R | FlowRs sets `R_PROFILE_USER` when `stdlib/r/flowrs.R` exists; startup options can bypass it |
-| C++ | Include `flowrs.hpp`; build with C++17, the stdlib include paths, and zlib |
+| Bash | FlowRs sets `BASH_ENV` when `stdlib/bash/flowrs.sh` exists, and non-interactive Bash loads it automatically |
+| Python | FlowRs adds its location to `PYTHONPATH` so scripts can import `flowrs` |
+| R | FlowRs sets `R_PROFILE_USER` when `stdlib/r/flowrs.R` exists. Some startup options bypass it |
+| C++ | Include `flowrs.hpp` and compile with C++17, the supplied include paths, and zlib |
 
 Bash scripts choose their own shell options:
 
@@ -49,13 +50,13 @@ C++ builds need these options, or their Makefile equivalents:
 g++ -std=c++17 -Istdlib/cpp -Istdlib/cpp/vendor sources/analyze.cpp -o steps/analyze -lz
 ```
 
-## Config and logging
+## Read configuration and log messages
 
-Config helpers read uppercase environment names. `get_config` accepts a fallback; typed helpers
-also exist. Boolean parsing is strict and consistent across languages: recognized true and false
-spellings are accepted case-insensitively after trimming whitespace, while any other non-empty
-value fails. Empty values use the fallback. The language-specific failure is `die` in Bash,
-`ValueError` in Python, an R error, or `std::invalid_argument` in C++.
+Configuration helpers read uppercase environment names. `get_config` accepts a fallback, and typed
+helpers are available. Boolean parsing works the same in all four languages. Recognized true and
+false spellings are accepted without regard to case or surrounding whitespace. Empty values use the
+fallback. Other non-empty values trigger a language-specific error. Bash uses `die`, Python raises
+`ValueError`, R raises an error, and C++ throws `std::invalid_argument`.
 
 In Bash, `get_config_bool` returns a shell status, not printed text:
 
@@ -65,10 +66,11 @@ if get_config_bool enabled false; then
 fi
 ```
 
-Logging helpers offer info, warn, debug, and trace. Messages go to execution logs; console
-verbosity controls which are displayed. Use `die` to log an error and terminate.
+Logging helpers provide info, warn, debug, and trace levels. Messages go to the execution logs, and
+console verbosity controls which messages appear on screen. Use `die` to log an error and stop the
+unit.
 
-## Report an error
+## Report errors
 
 For a declared `[[errors]]` code:
 
@@ -82,13 +84,13 @@ For an unclassified failure:
 die "cannot open the reference" 3
 ```
 
-The first argument selects the named form only when it matches `FLOWRS_ERROR_MAP`.
-An undeclared name is treated as a message and defaults to exit 1. Prefer declared names over
-hardcoded numbers. Python and R expose `die`; C++ uses `log.die`.
+The first argument is treated as an error name only when it matches `FLOWRS_ERROR_MAP`. Otherwise,
+it is a message, and the exit code defaults to 1. Prefer declared error names to hardcoded numbers.
+Python and R expose `die`. C++ uses `log.die`.
 
 ## Report a detected parameter
 
-Detectors report answers to stderr with the `[FLOWRS:PARAM]` tag:
+Use these helpers to send a detected parameter to FlowRs on stderr with the `[FLOWRS:PARAM]` tag:
 
 | Language | Helper |
 | --- | --- |
@@ -97,18 +99,24 @@ Detectors report answers to stderr with the `[FLOWRS:PARAM]` tag:
 | R | `report_param("READ_LENGTH", "250")` |
 | C++ | `log.report_param("READ_LENGTH", "250")` |
 
-Report a parameter once per detector execution. Steps do not use this channel for parameter
-resolution. A missing answer uses the base default with a warning when one exists; without a
-default, resolution fails. Duplicate or invalid answers, timeouts, and missing scripts fail even
-when a default exists. Detector failures exit 78: the fix is in the pipeline's detector. See [Detectors](manifest-reference.md#detector--a-computed-default).
+Report each parameter once per detector execution. Step scripts do not use this channel for
+parameter resolution. If a detector gives no answer, FlowRs uses the base default with a warning
+when one exists. Without a default, resolution fails. Duplicate or invalid answers, timeouts, and
+missing scripts fail even when a default exists. Detector failures exit 78, which means the problem
+is in the pipeline's detector. See [Detectors](manifest-reference.md#detector--a-computed-default).
 
-## Check input health
+## Check input files
 
-Health helpers return no error for healthy input and a built-in error name otherwise:
+Input-health helpers return no error for healthy input and a built-in error name otherwise. These
+examples check a FASTQ file. In Python, R, and C++, `path` represents its file path.
+
+**Bash**
 
 ```bash
 err=$(fastq_health "$INPUT_DIR/reads.fq.gz") || die "$err"
 ```
+
+**Python**
 
 ```python
 from flowrs import fastq_health, die
@@ -118,46 +126,51 @@ if err:
     die(err)
 ```
 
+**R**
+
 ```r
 err <- fastq_health(path)
 if (!is.null(err)) die(err)
 ```
+
+**C++**
 
 ```cpp
 auto err = flowrs::fastq_health(path);
 if (!err.empty()) log.die(err);
 ```
 
-`gzip_health` checks gzip magic, head decompression, and double compression.
-`text_health` checks encoding and null bytes. `fastq_health` and `fasta_health` add format sniffing
-for plain or gzipped input. Built-in health codes need no `[[errors]]` declaration; see
-[Exit codes](exit-codes.md#built-in-input-health-codes).
+`gzip_health` checks gzip magic, decompresses the beginning of the stream, and detects double
+compression. `text_health` checks encoding and null bytes. `fastq_health` and `fasta_health` also
+sniff the format of plain or gzipped input. These helpers use built-in error codes, so you do not
+need to declare them in `[[errors]]`. See [Exit codes](exit-codes.md#built-in-input-health-codes).
 
-Default checks inspect an 8 KiB head and can miss later corruption. Direct `read_head` calls use
-64 KiB by default. To check record structure more deeply, supply a record count:
+By default, health checks inspect the first 8 KiB and may miss later corruption. A direct call to
+`read_head` reads 64 KiB by default. To check record structure more deeply, pass the number of
+records to inspect:
 
 ```bash
 err=$(fastq_health "$INPUT_DIR/reads.fq.gz" 10000) || die "$err"
 ```
 
-An input with fewer complete records is healthy; a partial record is a shape error.
-A truncated gzip stream encountered during a depth read reports `INCOMPLETE_GZIP`.
-Defects beyond the inspected records can still escape detection; use `gzip -t` for gzip
-whole-stream integrity. Gzip depth reads support concatenated members, including records split
-across member boundaries. CRLF alone is not a health failure.
+An input with fewer complete records than requested is healthy. A partial record is a shape error,
+and a truncated gzip stream found during a deeper read reports `INCOMPLETE_GZIP`. Problems beyond
+the inspected records can still go undetected. Use `gzip -t` to check the entire gzip stream. Deeper
+reads support concatenated gzip members, including records split across member boundaries. CRLF
+alone does not make a file unhealthy.
 
-Python, R, and C++ also provide `read_lines(path, lines)`, which returns the requested lines and
-a stream-integrity flag. It retains those lines in memory, so very long lines or large counts can
-consume substantial memory.
+Python, R, and C++ also provide `read_lines(path, lines)`. It returns the requested lines and a
+stream-integrity flag. The lines stay in memory, so very long lines or large counts can use a lot
+of memory.
 
-FlowRs itself streams unit stdout and stderr to disk. Its stderr parser retains only a 64 KiB
-prefix of one line for tags and failure excerpts; oversized lines are preserved in the log but are
-not parsed as detector claims.
+FlowRs writes each unit's full stdout and stderr to its log. For tags and failure excerpts, it
+parses only the first 64 KiB of a line. Longer lines remain in the log, but FlowRs does not parse
+them as detector claims.
 
-Sequence helpers include FASTQ pairing prefixes. For example, `sample_R1.fastq.gz` and
-`sample_R2.fastq.gz` both map to `sample` in the four languages.
+Sequence helpers include FASTQ mate-name prefixes. For example, `sample_R1.fastq.gz` and
+`sample_R2.fastq.gz` both map to `sample` in Bash, Python, R, and C++.
 
 ## Update supplied files
 
-Use `flowrs create PIPELINE --update` to refresh supplied stdlib files.
-Keep your pipeline's scripts and libraries separate from those files.
+Use `flowrs create PIPELINE --update` to refresh the supplied standard library and language
+configuration. Keep your own scripts and libraries separate so the update does not replace them.
