@@ -255,6 +255,9 @@ there are no profiles. Each entry can include `required`, `default`, `lower` and
 with `exclusive` flags, and an increment with its anchor. Optional fields are omitted when they do
 not apply.
 
+Each step includes `cache: true` when result reuse is enabled and a nonempty `cache_key` array when
+cache-key parameters are declared.
+
 ### `detector` - a computed default
 
 ```toml
