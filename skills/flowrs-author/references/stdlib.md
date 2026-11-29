@@ -8,9 +8,9 @@
 - Configuration and validation helpers
 - Sequence, input health, outputs, and scatter
 
-Read this file before writing an executable. FlowRs runs each unit as a subprocess, captures stdout
-and stderr in a log, and uses the process exit code as the result. A script may be a plain executable
-that exits zero; the stdlib is optional.
+FlowRs runs each step, detector, or hook as a subprocess and captures its stdout and stderr.
+Steps receive paths, parameters, and their thread allocation through the environment. Write an
+ordinary executable in the language that suits the job. The shipped stdlib provides optional helpers.
 
 ## Unit Environment
 
@@ -19,10 +19,10 @@ FlowRs supplies the following variables to steps, detectors, and hooks:
 | Variable | Meaning |
 | --- | --- |
 | INPUT_DIR | Input directory from -i |
+| WORK_DIR | Work directory from -w, shared by task IDs and the cache |
 | OUT_DIR | Run output directory |
 | TMP_DIR | Run scratch directory |
 | LOG_DIR | Run log directory |
-| WORK_DIR | Work directory from -w |
 | FLOWRS_PIPELINE_NAME | Pipeline name from pipeline.name |
 | FLOWRS_PIPELINE_VERSION | Pipeline version from pipeline.version |
 | FLOWRS_UNIT | Unit name |
@@ -48,27 +48,30 @@ These variables are present only when applicable:
 | Variable | Condition |
 | --- | --- |
 | TASKID | -t was supplied |
-| CACHE_DIR | pipeline.cache_dir is declared |
-| ITEM_DIR | The step is one item of a scatter |
+| ITEM_OUT | The step is one item of a scatter |
+| ITEM_TMP | The step is one item of a scatter; unique to this step and item |
 | FLOWRS_COLLECTION | The step scatters |
 | FLOWRS_ITEM_ID | The step scatters |
 | FLOWRS_ITEM_INDEX | The step scatters; zero-based collection order |
 | FLOWRS_ITEM_FILE | The step scatters; JSON item metadata |
-| FLOWRS_GATHER_MANIFEST | The step gathers; JSON list of collected instances |
+| FLOWRS_GATHER_MANIFEST | The step gathers. Path to a JSON object describing its producers and items |
 
-Check optional variables before use. Do not assume a scattered item id is a safe path component.
-Use ITEM_DIR for item outputs; the engine creates it before the item runs.
+Check conditional variables before use. For example, `${TASKID:-}` works with Bash `set -u`
+when the runner omits `-t`. `OUT_DIR` already includes the task ID when supplied.
 
-Resolved parameters are exported under uppercase names. Before a step runs, declared
-parameters must have a supplied, resumed, detected, profile-default, or base-default value. Supply
--p or -c when no other tier provides a value.
+FlowRs-owned environment variables replace inherited values, and conditional variables are absent
+when they do not apply. `PATH` and language search paths put pipeline tools and libraries first.
 
-The engine drops inherited variables whose names contain SECRET, TOKEN, PASSWORD, PASSWD,
-CREDENTIAL, API_KEY, APIKEY, or PRIVATE_KEY, case-insensitively. Do not put secrets in parameters:
-status.json.params records resolved values.
+For a domain setting such as `[params.min_score]`, read `MIN_SCORE` in the step. FlowRs resolves
+every declared parameter before steps run and records the values in `status.json.params`. Keep
+defaults and accepted ranges in the manifest so the script sees what the runner inspected.
+Use engine variables such as `INPUT_DIR` and `THREADS` directly. A declaration such as
+`[params.threads]` collides with `THREADS` at compile time. See [parameter names](manifest.md#parameter-names).
 
-The current working directory is the directory from which flowrs was launched. Build paths from the
-engine variables.
+Scripts start in the directory where the runner invoked FlowRs. Resolve input paths using the base
+documented in the pipeline README, such as `INPUT_DIR` for a path in a sample table. Put scratch
+for concurrent scalar steps in separate locations under `TMP_DIR`. Scattered steps get their own
+`ITEM_TMP` per step and item.
 
 ## Language Loading
 
@@ -138,8 +141,9 @@ detectors, and readonly constants from the current manifest. Use their uppercase
 Missing parameters independent of detection and profile selection fail before detection starts.
 Unsupplied detector-backed parameters are absent, including fallback defaults. Parameters with profile
 overrides are also absent; inherited values cannot fill them. All detectors receive the same snapshot,
-even across batches. Do not read another detector's answers as inputs. Final resolution checks remaining
-required values and cross-parameter constraints after detection and profile selection.
+even when they start at different times. Do not read another detector's answers as inputs. Final
+resolution checks remaining required values and cross-parameter constraints after detection and
+profile selection.
 
 Report each answer on stderr:
 
@@ -160,8 +164,11 @@ validated against type, enum, and bounds before any step starts. These detector 
 
 Hooks are units with FLOWRS_UNIT_KIND=hook. They receive the same paths and logging helpers.
 They run asynchronously: do not use `on_start` to prepare files steps need. `on_start` runs before
-detection and receives parameters independent of detection or profile selection. Later hooks use the
-complete resolved parameter set when resolution succeeded.
+detection and receives parameters independent of detection or profile selection, and detectors
+receive that same settled snapshot. `on_error` follows the failure's timing: detector failures see
+the settled snapshot before final resolution, while step failures see the complete resolved
+parameter set. Later hooks use the complete resolved set when resolution succeeded.
+If parameter preparation fails, `on_start` and `on_failure` receive no declared parameters.
 Outcome variables depend on the hook phase:
 
 | Variable | Supplied to |
@@ -169,8 +176,8 @@ Outcome variables depend on the hook phase:
 | EXIT_CODE | on_success as 0; on_failure when known |
 | FAILED_STEP | on_failure when a step failed |
 | ERROR_CODE | on_error, with the resolved error name |
-| CANCELLED | on_failure as 1 when a signal cancelled the run |
-| CANCELLED_BY | on_failure with the cancellation signal number |
+| CANCELLED | on_failure as 1 when a signal or lease loss cancelled the run |
+| CANCELLED_BY | on_failure with the signal number or `LEASE_LOSS` |
 
 These hook outcome names are reserved parameter names. Only the current phase supplies their values;
 absent fields are not inherited from the invoking environment.
@@ -221,10 +228,14 @@ require_package.
 Pass the value and a description in Bash, Python, and R. In C++, pass a Logger first:
 `flowrs::require_file(log, path, "input file")`. `require_var` takes an environment variable name.
 
-Use exec_cmd for a command whose output belongs in the unit log. Bash additionally provides
-exec_cmd_silent, exec_cmd_optional, and exec_with_retry. Python, R, and C++ provide exec_cmd with a
-check option. In C++, call `flowrs::exec_cmd(log, command, check)`. In Bash, exec_cmd returns the
-child code; use `set -e` or handle the result.
+Tool stdout and stderr already reach the unit log. Redirect stdout to a declared output when it
+contains the result. In Bash, pass each path as a quoted argument, e.g. `gzip -t "$input_path"`.
+The Bash `exec_cmd` family evaluates a command string. In Python, use
+`exec_cmd(["gzip", "-t", str(input_path)], shell=False)` to preserve argument boundaries.
+Python, R, and C++ `exec_cmd` propagate a failing command's exit code by default. In Bash, let
+`set -euo pipefail` propagate command and pipeline failures or handle them explicitly.
+Bash also offers `exec_cmd_silent`, `exec_cmd_optional`, and `exec_with_retry`. Use
+`exec_cmd_optional` only for work whose failure the step can tolerate.
 
 ## Sequence And Files
 
@@ -280,9 +291,21 @@ deeply. A file ending before the requested count is healthy; an incomplete recor
 
 ## Outputs And Scatter
 
-Write scalar outputs below OUT_DIR, or below CACHE_DIR when cached. Write scattered outputs below
-ITEM_DIR even when cached; the engine selects the item's root, but the root itself is not an
-output. Declare output paths in the step manifest.
+Give each result one producer. Write the exact path declared in `outputs` below `OUT_DIR` for a
+scalar step or `ITEM_OUT` for a scattered step. FlowRs clears these paths before each execution
+attempt and checks that they exist after exit 0. Check any stronger promise in the producing
+script, e.g. a required column in a report or a nonempty file when zero records would be an error.
+Downstream steps should read upstream outputs and write their own results. Editing an upstream file
+in place can change the hard-linked copy in the cache.
 
-FLOWRS_ITEM_FILE contains id, index, key, and the source fields. FLOWRS_GATHER_MANIFEST lists the
-instances a gather step must expect; item outcomes are in status.json.
+Read each scattered item's columns from the JSON object at `FLOWRS_ITEM_FILE`. Source fields
+are top-level strings, including serialized JSON text for nested values. The engine supplies
+`id`, `index` (zero-based integer), and `key` even if the source uses those names. Use
+`FLOWRS_ITEM_ID` to label results and `ITEM_OUT` to locate them.
+Every step over the same item shares that directory, so give each producer a distinct result path.
+
+For a gather, load the JSON object at `FLOWRS_GATHER_MANIFEST` and iterate its `items` array.
+Each entry gives the producer `step`, item `id`, `index`, `item_out` directory, and `status_file`.
+Join `item_out` with the producer's documented output name. The manifest describes expected
+instances before work starts. If your trigger rule accepts failed items, read their recorded
+outcomes from `status.json` to decide which results to consume.
