@@ -46,8 +46,7 @@ complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s e -l end-step -d '
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s k -l skip-steps -d 'Skip the listed steps' -r
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -l max-in-flight -d 'Concurrent items per scatter step (within -@)' -r
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -l tmp-dir -d 'Temporary directory (default: OUT_DIR/tmp)' -r -F
-complete -c flowrs -n "__fish_flowrs_using_subcommand run" -l resume -d 'Skip completed steps (conflicts with -s/-e/-k)'
-complete -c flowrs -n "__fish_flowrs_using_subcommand run" -l force -d 'With --resume, reuse results after input/cache-key changes'
+complete -c flowrs -n "__fish_flowrs_using_subcommand run" -l resume -d 'Continue a recorded run using the same -w and -t'
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -l keep-tmp -d 'Keep temporary files after the run'
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s q -l quiet -d 'Suppress all output except errors'
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s v -l verbose -d 'Print per-step detail; repeat for more (-vv); -q wins'
@@ -86,6 +85,7 @@ complete -c flowrs -n "__fish_flowrs_using_subcommand registry; and __fish_seen_
 complete -c flowrs -n "__fish_flowrs_using_subcommand registry; and __fish_seen_subcommand_from help" -f -a "remove" -d 'Remove a pipeline from the registry'
 complete -c flowrs -n "__fish_flowrs_using_subcommand registry; and __fish_seen_subcommand_from help" -f -a "list" -d 'List registered pipelines'
 complete -c flowrs -n "__fish_flowrs_using_subcommand registry; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c flowrs -n "__fish_flowrs_using_subcommand inspect" -s i -l input-dir -d 'Reconcile the declared input set against a directory' -r -F
 complete -c flowrs -n "__fish_flowrs_using_subcommand inspect" -l check-environment -d 'Check host tools and packages instead of showing the manifest'
 complete -c flowrs -n "__fish_flowrs_using_subcommand inspect" -l json -d 'Emit JSON on stdout instead of human-readable text'
 complete -c flowrs -n "__fish_flowrs_using_subcommand inspect" -s q -l quiet -d 'Suppress all output except errors'
