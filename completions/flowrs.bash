@@ -476,12 +476,20 @@ _flowrs() {
             return 0
             ;;
         flowrs__subcmd__inspect)
-            opts="-q -v -h --check-environment --json --quiet --verbose --help"
+            opts="-i -q -v -h --input-dir --check-environment --json --quiet --verbose --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --input-dir)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -i)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -620,7 +628,7 @@ _flowrs() {
             return 0
             ;;
         flowrs__subcmd__run)
-            opts="-i -w -t -c -p -@ -s -e -k -q -v -h --input-dir --work-dir --task-id --config --param --threads --start-step --end-step --skip-steps --max-in-flight --resume --force --tmp-dir --keep-tmp --quiet --verbose --help"
+            opts="-i -w -t -c -p -@ -s -e -k -q -v -h --input-dir --work-dir --task-id --config --param --threads --start-step --end-step --skip-steps --max-in-flight --resume --tmp-dir --keep-tmp --quiet --verbose --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
