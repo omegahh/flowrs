@@ -1,39 +1,41 @@
 # Pipeline author guide
 
-This guide is for the person who writes a pipeline: the manifest, step scripts, and hooks that
-another runner will use.
+Build a pipeline from scripts and a manifest. The manifest tells FlowRs what each step needs,
+which outputs to check, and how the steps depend on one another. FlowRs schedules the work, sets
+each script's environment, and records the results.
+
+This guide builds a pipeline that writes a greeting to a file. Start with an installed `flowrs`
+binary. See [Getting started](getting-started.md#install) for installation instructions.
 
 ## Start with a scaffold
 
-Create a working tree and inspect the generated manifest:
+Create a pipeline directory:
 
 ```bash
 flowrs create demo -d "My first pipeline"
-flowrs inspect demo --check-environment
 ```
 
-The tree contains the files you own and the standard library supplied by FlowRs:
+The scaffold includes a working Bash step, examples in other languages, and the FlowRs standard
+library. The main files are:
 
 ```text
 demo/
-├── manifest.toml       # pipeline definition
-├── steps/               # step scripts named by the manifest
-├── hooks/               # optional lifecycle scripts and small helpers
-├── bin/                 # author-developed detectors and helper executables
-├── lib/                 # shared scripts, native libraries, and supporting assets
-├── sources/             # optional C/C++ sources
-├── Makefile             # optional build for compiled steps
-└── stdlib/              # FlowRs runtime contract and language helpers
+├── manifest.toml        # pipeline definition
+├── steps/               # scripts and compiled step executables
+├── bin/                 # detectors and helper executables
+├── lib/                 # shared code, libraries, and supporting assets
+├── sources/             # sources for compiled steps
+├── Makefile             # build rules for compiled steps
+└── stdlib/              # FlowRs helpers and their runtime contract
 ```
 
-Pipelines usually contain executable logic and supporting assets. Large reference datasets, such as
-genome indexes and search databases, are typically managed externally and supplied through path
-parameters. Authors can include library assets in `lib/`; `stdlib/` is supplied by FlowRs.
+Run these commands from the directory that contains `demo/`. Add a `hooks/` directory for lifecycle
+scripts, such as a completion notification.
 
-Keep `manifest.toml`, `steps/`, `hooks/`, `bin/`, `lib/`, and any build sources under version
-control. `flowrs create --update` refreshes the supplied standard library files.
+## Declare a step and its output
 
-The smallest useful manifest declares a pipeline, a step, and optional parameters:
+Replace `demo/manifest.toml` with this example. It adds an output declaration to the scaffold's
+greeting step:
 
 ```toml
 [pipeline]
@@ -43,37 +45,131 @@ version = "0.1.0"
 [steps.hello]
 exec = "hello.sh"
 label = "Hello world"
+threads = 1
+outputs = ["${OUT_DIR}/hello.txt"]
 
 [params.message]
 type = "string"
 default = "Hello from demo!"
+description = "Greeting to write"
 ```
 
-Write each step as an ordinary executable. The [runtime contract](runtime-contract.md) describes
-its environment, paths, and logs; the [stdlib](stdlib.md) describes the shared helpers for Bash,
-Python, R, and C++.
+The `exec` path is relative to `steps/`, so `hello.sh` means `demo/steps/hello.sh`. The step name
+`hello` appears in dependencies, logs, and run results. This script needs one thread.
 
-## Build the pipeline
+The `outputs` declaration asks FlowRs to check that the file exists after the script exits
+successfully. A missing file fails the step. The script is responsible for checking its contents.
+Declare a file or subdirectory below `OUT_DIR`, not the output root itself.
 
-Use the author reference in this order:
+The parameter has a default, so runners can omit it or override it with `-p message=...`. Parameter
+names must start with an ASCII letter or underscore and contain only ASCII letters, digits, and
+underscores. Names are case-insensitive and exported in uppercase, so `message` becomes `MESSAGE`.
+FlowRs rejects names reserved for its runtime, the host environment, or language loaders. The
+[manifest reference](manifest-reference.md) lists them and explains parameter types, constraints,
+detected defaults, and profiles.
 
-1. [Manifest reference](manifest-reference.md) — fields, defaults, profiles, collections, errors,
-   hooks, constraints, and validation rules.
-2. [Dependencies and parallelism](dependencies.md) — DAGs, trigger rules, thread budgets,
-   scatter/gather, and teardown.
-3. [Running](running.md) — the operator flags your pipeline must support, including resume and
-   caching.
-4. [Distributing](distributing.md) — validate and share a source tree, or use a supplied package.
+## Write the script
 
-Before handing a pipeline to an operator, validate it without creating a package:
+Replace `demo/steps/hello.sh` with:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+printf '%s\n' "$MESSAGE" > "$OUT_DIR/hello.txt"
+log_info "Wrote hello.txt"
+```
+
+FlowRs creates `OUT_DIR` before launching the step. Read input data from `INPUT_DIR` and put
+run-wide temporary files in `TMP_DIR`. A scattered step also gets `ITEM_TMP` for scratch unique to
+that step and item, and `ITEM_OUT` for durable item results.
+
+Scripts run from the directory where the runner invoked FlowRs. Use the supplied paths instead of
+assuming the working directory is `demo/` or `steps/`.
+
+The scaffold loads its Bash helpers automatically, including `log_info`. Python, R, and C++ steps
+have language helpers with the same logging and error-reporting conventions. See the
+[standard library guide](stdlib.md) for examples and the [runtime contract](runtime-contract.md) for
+environment variables and log paths.
+
+## Validate and try a run
+
+Build and validate the pipeline, then check that its environment requirements are available:
 
 ```bash
 flowrs compile demo
+flowrs inspect demo --check-environment
 ```
 
-To share a source pipeline, provide the complete validated directory. Create a plaintext package
-with `flowrs compile demo -o demo.flowpkg`. For a protected release, contact the publisher or
-FlowRs release maintainer.
+If the pipeline has a `Makefile`, `compile` validates the manifest before running `make clean` and
+`make`, then checks executable paths against the built tree. Without `-o`, it does not write a
+package. These commands do not run the pipeline steps, so test the
+pipeline with a small run:
 
-The [exit-code reference](exit-codes.md) documents the stable codes and machine-readable
-diagnostics that wrappers and workflow systems should consume.
+```bash
+mkdir -p input
+flowrs run demo -i input -w work -t first -p message="Hello from my pipeline!"
+cat work/first/hello.txt
+```
+
+The file should contain `Hello from my pipeline!`. This example does not read input files, but `-i`
+still needs an existing directory. Keep the work directory outside the input directory so run
+outputs do not change the input fingerprint used for resume and caching.
+
+Start with the console summary. For details, read `work/first/status.json` and
+`work/first/logs/hello.log`. Add `--keep-tmp` to inspect temporary files. The
+[Getting started](getting-started.md#read-the-result) explains the result files, and
+[Running a pipeline](running.md) covers parameter overrides, resume, and other run controls.
+
+## Add more work
+
+Give each step its own manifest entry. List its prerequisites in `depends_on`. Steps with no
+dependency between them can run together. Pass `THREADS` to tools with a thread option so they use
+the allocation FlowRs provides.
+
+To repeat work over a table of items, declare a collection and use `scatter`. A downstream `gather`
+waits for the batch. See [Dependencies and parallelism](dependencies.md) for scatter/gather,
+trigger rules, and teardown steps. Use lifecycle hooks for notifications. Put work in a step when
+its failure must fail the run.
+
+Once the pipeline works, consider [caching](running.md#caching) for expensive steps. A cached step
+needs declared output paths and `cache_key` parameters for every value that can affect its outputs.
+List parameters on each step whose outputs they affect. Upstream execution identities carry those
+changes to cached descendants. Setting `cache = true` alone is not enough. A cached step's declared
+output paths must not overlap each other. A directory output already includes its descendants, so
+do not also list a child path.
+
+Treat declared outputs as write-once. Do not let downstream steps overwrite upstream outputs or
+edit published outputs in place. Hard links share data with the cache, and FlowRs does not check
+file contents. A replace-style edit such as `sed -i` detaches the run output. A later cache hit
+restores the cached content over it.
+
+## Keep and share the pipeline
+
+Keep the manifest, scripts, helper libraries, build sources, and supplied `stdlib/` together in
+version control. Put shared code and small supporting assets in `lib/`. Manage large reference
+datasets separately and pass their paths through parameters. Describe required inputs, parameters,
+tools, and outputs in the pipeline README so other runners know what they need.
+
+After installing a newer FlowRs binary, run this command from the directory that contains `demo/`
+to refresh the supplied files:
+
+```bash
+flowrs create demo --update
+```
+
+The command replaces the standard library and supplied language configuration (`pyproject.toml`
+and `.Rprofile`). It preserves your manifest, steps, sources, and build files. Review the diff, then
+validate and test the pipeline again before sharing it.
+
+Share the complete source directory or bundle it as a plaintext package:
+
+```bash
+flowrs compile demo -o demo.flowpkg
+```
+
+The recipient can pass `demo.flowpkg` directly to `flowrs run`. See [Share a pipeline](distributing.md)
+for packaging details. Contact the publisher or FlowRs release maintainer about protected releases.
+
+The [exit-code reference](exit-codes.md) lists stable process codes and machine-readable diagnostics
+for wrappers and workflow systems.
