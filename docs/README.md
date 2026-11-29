@@ -1,34 +1,33 @@
 # FlowRs documentation
 
-FlowRs runs a directed acyclic graph of ordinary scripts. These pages explain the user-facing
-contracts; the agent-facing operating instructions live in `skills/flowrs-author/`.
+Choose a section based on your task. Start with [Getting started](getting-started.md) to run an
+existing pipeline, or the [Pipeline author guide](authoring.md) to build one.
 
-## Choose a guide
+## Run a pipeline
 
-| Audience        | Page                                  | Use it for                                                      |
-| --------------- | ------------------------------------- | --------------------------------------------------------------- |
-| Operator        | [Operator guide](getting-started.md)  | Install, run a pipeline, and read results                       |
-| Pipeline author | [Pipeline author guide](authoring.md) | Create a pipeline and find the complete author reference        |
+Start with [Getting started](getting-started.md) to install FlowRs, run a pipeline, and read its
+results. These pages explain run options, exit codes, and diagnostics:
 
-## Operator reference
+| Page                        | Use it for                                             |
+| --------------------------- | ------------------------------------------------------ |
+| [Running a pipeline](running.md) | Run options, step selection, resume, and caching |
+| [Exit codes](exit-codes.md)      | Process codes and JSON diagnostics               |
 
-| Page                        | Use it for                                                |
-| --------------------------- | --------------------------------------------------------- |
-| [Running](running.md)       | Slices, resume, caching, in-flight limits, and signals    |
-| [Exit codes](exit-codes.md) | Process codes, diagnostic envelopes, and diagnostic codes |
+## Develop and share a pipeline
 
-## Pipeline author reference
+Start with the [Pipeline author guide](authoring.md) to create and test a pipeline. Use these
+references as you add features:
 
 | Page                                            | Use it for                                                        |
 | ----------------------------------------------- | ----------------------------------------------------------------- |
-| [Manifest reference](manifest-reference.md)     | Manifest sections, fields, and validation rules                |
-| [Runtime contract](runtime-contract.md)         | Environment variables, paths, working directory, and logs         |
-| [Stdlib](stdlib.md)                             | Bash, Python, R, and C++ helpers and input-health checks          |
-| [Dependencies and parallelism](dependencies.md) | DAGs, trigger rules, thread budgets, scatter/gather, teardown     |
-| [Distributing](distributing.md)                 | Validate source trees, share pipelines, and use supplied packages |
+| [Manifest reference](manifest-reference.md)     | Manifest sections, fields, and validation rules                   |
+| [Runtime contract](runtime-contract.md)         | Environment variables, paths, and logs                            |
+| [Standard library](stdlib.md)                  | Helpers for Bash, Python, R, and C++                               |
+| [Dependencies and parallelism](dependencies.md) | Step order, thread limits, scatter/gather, and teardown            |
+| [Distributing](distributing.md)                 | Validate and share source trees or packages                       |
 
 ## Related material
 
-- `stdlib/CONTRACT.md` in a scaffolded pipeline is the exact runtime contract shipped with it.
-- `schema/manifest-v1.json` is the generated manifest schema for editors and tooling.
-- `flowrs <command> --help` is the authoritative CLI surface.
+- `stdlib/CONTRACT.md` in each scaffold describes the runtime helpers shipped with it.
+- Use `schema/manifest-v1.json` to configure manifest editing and validation in your editor.
+- Run `flowrs <command> --help` to see that command's options.
