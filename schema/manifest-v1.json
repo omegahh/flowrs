@@ -38,7 +38,7 @@
     "params": {
       "type": "object",
       "additionalProperties": {
-        "$ref": "#/$defs/ParamDef"
+        "$ref": "#/$defs/RawParamDecl"
       }
     },
     "pipeline": {
@@ -141,9 +141,7 @@
         "exit_code": {
           "description": "Process exit code that signals this error (author band: 1..=63, unique).\nA step exits with this code to report the error; the engine maps it back.",
           "type": "integer",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0
+          "format": "int64"
         },
         "help_url": {
           "description": "External URL for documentation/troubleshooting",
@@ -199,7 +197,169 @@
         "description"
       ]
     },
-    "ParamDef": {
+    "Numeric": {
+      "description": "A numeric declaration, preserving integer precision at the input boundary.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        }
+      ]
+    },
+    "ParamScalar": {
+      "type": [
+        "string",
+        "number",
+        "boolean"
+      ]
+    },
+    "ParamType": {
+      "description": "Supported parameter types.",
+      "type": "string",
+      "enum": [
+        "integer",
+        "number",
+        "string",
+        "boolean"
+      ]
+    },
+    "PipelineHooks": {
+      "description": "Lifecycle hooks for pipeline execution.\n\nHooks run asynchronously for author-defined side effects and their failures warn without\nchanging the run result. The hook owns its operation and should exit nonzero when it fails.\nFlowRs launches the hook, captures its output, records the status, and reports a warning. Hooks\nare outside step selection and are recorded separately from steps. Started hooks are joined\nbefore the final summary, subject to a five-minute timeout per script. Use a step or teardown\nstep when the work must produce pipeline inputs or its failure must fail the run.",
+      "type": "object",
+      "properties": {
+        "on_error": {
+          "description": "The first failure with each resolved error code in this run: `error_code -> [scripts]`.\n\nAlso applies to detector failures with resolved errors. Cancellation does not trigger it.\nEach code's scripts run once in list order, even if a hook fails or cannot launch. Error\nbatches run one at a time outside the step thread budget; every item failure is still recorded.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {}
+        },
+        "on_failure": {
+          "description": "A run failed after the hook lifecycle started, including handled cancellation.\nReceives `EXIT_CODE` when known, `FAILED_STEP` when applicable, and\n`CANCELLED=1` plus `CANCELLED_BY` when a signal or release-lease loss cancelled the run.\n`CANCELLED_BY` is the signal number or `LEASE_LOSS`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "on_start": {
+          "description": "Started after source validation and setup, before detectors. Receives run paths and the\nresolved parameters independent of detection or profile selection; steps do not wait for it.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "on_success": {
+          "description": "The run completed successfully.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "PipelineInput": {
+      "description": "The optional set of input paths that contributes to cache identity.",
+      "type": "object",
+      "properties": {
+        "include": {
+          "description": "Relative path patterns. `*` matches within one component and `**` matches whole components.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "include"
+      ]
+    },
+    "PipelineMeta": {
+      "description": "Pipeline identity and metadata.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detector_timeout": {
+          "description": "Timeout in seconds for a detector script; defaults to 60, and zero is refused.\nParameters sharing a detector use one execution with this timeout.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 60,
+          "minimum": 1
+        },
+        "hooks": {
+          "description": "Lifecycle hooks",
+          "$ref": "#/$defs/PipelineHooks"
+        },
+        "input": {
+          "description": "Files below `-i` that contribute to the input fingerprint.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PipelineInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "license": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "min_threads": {
+          "description": "Minimum number of threads required to run this pipeline.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "requires": {
+          "description": "External tools and libraries the pipeline's steps invoke.\n\nAdvisory: use `flowrs inspect --check-environment` to check presence before running.\nFlowRs does not install dependencies or check their versions.",
+          "$ref": "#/$defs/Requirements",
+          "default": {}
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "RawParamDecl": {
       "description": "A parameter definition from the manifest.",
       "type": "object",
       "properties": {
@@ -240,19 +400,25 @@
         },
         "exclusive_max": {
           "description": "Exclusive maximum",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Numeric"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "exclusive_min": {
           "description": "Exclusive minimum",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Numeric"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "group": {
           "description": "Parameter group (references [groups.*])",
@@ -263,30 +429,39 @@
         },
         "increment": {
           "description": "Required increment for numeric values. An effective `min` is required as the anchor:\n`min = 1, increment = 5` permits `1, 6, 11, ...`.",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Numeric"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "max": {
           "description": "Inclusive maximum",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Numeric"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "min": {
           "description": "Inclusive minimum",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Numeric"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "profiles": {
-          "description": "Categories this parameter's value maps onto, each naming the values it covers.\n\n```toml\n[params.MODE.profiles]\nfast   = [\"FAST\"]\nnormal = [\"NORMAL\", \"SENSITIVE\"]\n```\n\nAt most one parameter per pipeline declares profiles. Its selected category chooses\n`[params.<name>.<profile>]` defaults and bounds on other parameters.\n\nThe union of the value-sets must **equal** the parameter's domain: its `enum`, or\n`{true, false}` for a `boolean`. No value unassigned, none claimed twice. A parameter with no\nclosed domain cannot be profiled, since there would be nothing for the union to equal.\n\nMembers have the parameter's declared type; a boolean profile can write `fast = [false]`.",
+          "description": "Categories this parameter's value maps onto, each naming the values it covers.\n\n```toml\n[params.MODE.profiles]\nfast   = [\"FAST\"]\nnormal = [\"NORMAL\", \"SENSITIVE\"]\n```\n\nAt most one parameter per pipeline declares profiles. Its selected category chooses\n`[params.<name>.<profile>]` defaults and bounds on other parameters.\n\nThe value-sets partition the legal values of its `enum`, or `{true, false}` for a boolean.\nEvery member must satisfy the selector's bounds and increment. No legal value is unassigned\nor claimed twice, and every category has a member. A selector needs a closed domain.\n\nMembers have the parameter's declared type; a boolean profile can write `fast = [false]`.",
           "type": [
             "object",
             "null"
@@ -309,140 +484,13 @@
         }
       },
       "additionalProperties": {
-        "$ref": "#/$defs/ProfileOverride"
+        "$ref": "#/$defs/RawProfileOverride"
       },
       "required": [
         "type"
       ]
     },
-    "ParamScalar": {
-      "type": [
-        "string",
-        "number",
-        "boolean"
-      ]
-    },
-    "ParamType": {
-      "description": "Supported parameter types.",
-      "type": "string",
-      "enum": [
-        "integer",
-        "number",
-        "string",
-        "boolean"
-      ]
-    },
-    "PipelineHooks": {
-      "description": "Lifecycle hooks for pipeline execution.\n\nHooks run asynchronously for author-defined side effects and their failures warn without\nchanging the run result. The hook owns its operation and should exit nonzero when it fails.\nFlowRs launches the hook, captures its output, records the status, and reports a warning. Hooks\nare outside step selection and are recorded separately from steps. Started hooks are joined\nbefore the final summary, subject to a five-minute timeout per script. Use a step or teardown\nstep when the work must produce pipeline inputs or its failure must fail the run.",
-      "type": "object",
-      "properties": {
-        "on_error": {
-          "description": "The first failure with each resolved error code in this run: `error_code -> [scripts]`.\n\nAlso applies to detector failures with resolved errors. Cancellation does not trigger it.\nEach code's scripts run once in list order, even if a hook fails or cannot launch. Error\nbatches run one at a time outside the step thread budget; every item failure is still recorded.",
-          "type": "object",
-          "additionalProperties": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "default": {}
-        },
-        "on_failure": {
-          "description": "A run failed after the hook lifecycle started, including handled cancellation.\nReceives `EXIT_CODE` when known, `FAILED_STEP` when applicable, and\n`CANCELLED=1` plus `CANCELLED_BY` when a signal cancelled the run.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        },
-        "on_start": {
-          "description": "Started after source validation and setup, before detectors. Receives run paths and the\nresolved parameters independent of detection or profile selection; steps do not wait for it.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        },
-        "on_success": {
-          "description": "The run completed successfully.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "additionalProperties": false
-    },
-    "PipelineMeta": {
-      "description": "Pipeline identity and metadata.",
-      "type": "object",
-      "properties": {
-        "author": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "cache_dir": {
-          "description": "Directory name, relative to `WORK_DIR`, holding results shared across runs.\n\nRequired when a step sets `cache = true`. Cached scalar outputs use a path below\n`${CACHE_DIR}`; scattered outputs use a path below each run's `${ITEM_DIR}` and are copied\ninto this cache for reuse.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
-        },
-        "description": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "detector_timeout": {
-          "description": "Timeout in seconds for a detector script; defaults to 60, and zero is refused.\nParameters sharing a detector use one execution with this timeout.",
-          "type": "integer",
-          "format": "uint64",
-          "default": 60,
-          "minimum": 1
-        },
-        "hooks": {
-          "description": "Lifecycle hooks",
-          "$ref": "#/$defs/PipelineHooks"
-        },
-        "license": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "min_threads": {
-          "description": "Minimum number of threads required to run this pipeline.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0
-        },
-        "name": {
-          "type": "string"
-        },
-        "requires": {
-          "description": "External tools and libraries the pipeline's steps invoke.\n\nAdvisory: use `flowrs inspect --check-environment` to check presence before running.\nFlowRs does not install dependencies or check their versions.",
-          "$ref": "#/$defs/Requirements",
-          "default": {}
-        },
-        "version": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "name",
-        "version"
-      ]
-    },
-    "ProfileOverride": {
+    "RawProfileOverride": {
       "description": "Profile-specific override for a parameter's default value and constraints.",
       "type": "object",
       "properties": {
@@ -457,39 +505,54 @@
           ]
         },
         "exclusive_max": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Numeric"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "exclusive_min": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Numeric"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "increment": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Numeric"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "max": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Numeric"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "min": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Numeric"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -549,7 +612,7 @@
       "type": "object",
       "properties": {
         "cache": {
-          "description": "Reuse this step's results across runs when its inputs are unchanged.\n\nScalar results use the shared `${CACHE_DIR}`; scattered results use each item's `${ITEM_DIR}`\nin the run output and are copied into the cache. The declared output scope is part of the\nidentity, alongside the fields described by `cache_key`. Pipeline and step names and\nversions are not hashed; differently named steps share an entry when their declared\nexecution contracts match. A matching completed entry reuses the existing results without\nexecuting the step.",
+          "description": "Reuse this step's results across runs when its inputs are unchanged.\n\nCached scalar outputs live under `${OUT_DIR}`; scattered outputs live under `${ITEM_OUT}`.\nA cached step must declare at least one output. FlowRs stores a separate publication under\nthe work directory and restores it to the declared output paths on a cache hit. The declared\noutput scope is part of the identity, alongside the fields described by `cache_key`. Pipeline\nand step names and versions are not hashed; matching execution contracts share an entry. A\nmatching completed entry reuses the existing results without executing the step.",
           "type": "boolean",
           "default": false
         },
@@ -562,7 +625,7 @@
           }
         },
         "depends_on": {
-          "description": "Step names that must complete before this step",
+          "description": "Step names that must complete before this step. Teardown steps can depend only on other\nteardown steps; dependency edges cannot cross the post-DAG phase boundary.",
           "type": "array",
           "default": [],
           "items": {
@@ -586,7 +649,7 @@
           "type": "string"
         },
         "outputs": {
-          "description": "Expected output paths, checked after a successful exit.\nScalar paths may be absolute or use ${OUT_DIR}, ${WORK_DIR}, or ${TMP_DIR}; cached scalar\npaths must be below ${CACHE_DIR}. Scattered outputs must be below ${ITEM_DIR}, including\nwhen cached; the item root itself is not an output. A missing output converts exit 0 into a\nfailure.",
+          "description": "Expected output paths, checked after a successful exit.\nScalar paths must be below ${OUT_DIR}. Scattered outputs must be below ${ITEM_OUT}; the\nitem output root itself is not an output. Temporary directories are not valid output roots.\nA missing output converts exit 0 into a failure.",
           "type": [
             "array",
             "null"
@@ -629,16 +692,16 @@
           "default": null
         },
         "teardown": {
-          "description": "Run after the main DAG, including after a step failure. Does not start after\ncancellation or setup failure; runs again on resume.",
+          "description": "Run in a post-DAG phase after every main-DAG execution settles, including after a step\nfailure. Dependencies and trigger rules apply within that phase. Teardown cannot be cached\nor scattered. It does not start after cancellation or setup failure, and runs again on resume.",
           "type": "boolean",
           "default": false
         },
         "threads": {
-          "description": "Thread allocation: \"auto\" (share the available budget) or a positive fixed count,\nlimited to the run budget. Scripts receive the actual allocation as `THREADS`.",
+          "description": "Thread allocation: \"auto\" (share capacity left after admitted fixed costs) or a positive\nfixed count limited to the run budget. Scripts receive the actual allocation as `THREADS`.",
           "$ref": "#/$defs/ThreadAllocation"
         },
         "threads_weight": {
-          "description": "Relative share of the budget among `\"auto\"` steps ready in the same scheduling pass.\n\nA ratio, not a thread count: weights are meaningful only against the other members of the\ncohort, so they scale with `-@` rather than pinning a number. Two ready steps weighted 3 and\n1 split what is available 3:1 — six and two threads under `-@ 8`, three and one under `-@ 4`.\n\nDefaults to 1. Weights affect allocations when multiple auto steps are ready together.\n\nContradictory with a fixed `threads`, and rejected as such: a fixed cost already states the\nexact number of permits the step wants, leaving no share to divide.",
+          "description": "Relative share of remaining capacity among `\"auto\"` logical steps admitted together.\n\nA ratio, not a thread count: weights are meaningful only against the other members of the\ncohort, so they scale with `-@` rather than pinning a number. Two ready steps weighted 3 and\n1 split what is available 3:1 — six and two threads under `-@ 8`, three and one under `-@ 4`.\n\nDefaults to 1. Weights affect allocations when multiple auto steps are ready together.\n\nContradictory with a fixed `threads`, and rejected as such: a fixed cost already states the\nexact number of permits the step wants, leaving no share to divide.",
           "type": [
             "integer",
             "null"
@@ -759,11 +822,6 @@
           "description": "No upstream tasks were skipped",
           "type": "string",
           "const": "none_skipped"
-        },
-        {
-          "description": "No outcome condition after upstreams finish",
-          "type": "string",
-          "const": "always"
         }
       ]
     }
