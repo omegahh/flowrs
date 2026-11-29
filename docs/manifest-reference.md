@@ -1,11 +1,11 @@
 # Manifest reference
 
-A pipeline directory contains `manifest.toml` and its scripts. The manifest declares what to run,
-which inputs and parameters it needs, and where results should appear.
-Point your editor at [the JSON schema](../schema/manifest-v1.json); use `flowrs compile DIR` to
-check types, dependencies, and semantic rules. Unknown fields are rejected.
+A pipeline directory contains `manifest.toml` and its scripts. The manifest tells FlowRs what to run,
+which inputs and parameters it needs, and where to expect results.
+Use the [JSON schema](../schema/manifest-v1.json) for editor support. Run `flowrs compile DIR` to
+check field types, dependencies, and manifest rules. FlowRs rejects unknown fields.
 
-A manifest needs `[pipeline]` and at least one `[steps.<name>]`. Other sections are optional.
+Every manifest needs `[pipeline]` and at least one `[steps.<name>]` section. Other sections are optional.
 
 ### `[pipeline]` - identity
 
@@ -17,25 +17,43 @@ description = "RNA-seq quantification"
 author = "Genomics Core"
 license = "MIT"
 min_threads = 4
-cache_dir = "shared"
 detector_timeout = 60
 ```
 
-| Field | Meaning |
-| --- | --- |
-| `name`, `version` | Required strings; version is author-assigned |
-| `description`, `author`, `license` | Descriptive metadata |
-| `min_threads` | Minimum run budget; supplies the default when declared |
-| `cache_dir` | One relative directory name under `WORK_DIR`; required for cached steps |
-| `detector_timeout` | Seconds per detector execution; default 60 |
-| `hooks`, `requires` | Lifecycle scripts and advisory environment requirements; see below |
+| Field                              | Meaning                                                                 |
+| ---------------------------------- | ----------------------------------------------------------------------- |
+| `name`, `version`                  | Required strings; version is author-assigned                            |
+| `description`, `author`, `license` | Descriptive metadata                                                    |
+| `min_threads`                      | Minimum run budget; supplies the default when declared                  |
+| `detector_timeout`                 | Seconds per detector execution; default 60                              |
+| `hooks`, `requires`                | Lifecycle scripts and advisory environment requirements; see below      |
 
-Pipeline, step, and collection names cannot be empty, be `.`, contain path separators, or contain `..`.
-Step `exec` paths are relative to `steps/`, with each `/`-separated segment following the same rule;
-detector and hook values are bare filenames following that rule. Shared
-pipeline code and supporting assets can be placed in `lib/`, `bin/`, or `hooks/`; `stdlib/` is
-supplied by FlowRs. Large reference datasets are typically managed externally and supplied through
-path parameters.
+### `[pipeline.input]` - tracked input files
+
+```toml
+[pipeline.input]
+include = ["data/**", "runs/*/result.bin", "samples.tsv"]
+```
+
+When omitted, the whole input tree contributes to the fingerprint. When present, `include` must
+contain at least one pattern, and only matching files contribute. `*` matches any bytes within one
+path component. `**` is a whole path component that matches zero or more components. Patterns match
+relative paths using `/`; `?` and regular-expression syntax are not supported. Directories are
+traversed but not fingerprinted, so steps must not depend on directory existence, emptiness, or
+listing order.
+
+FlowRs filters unmatched entries before statting them. A run fails with `input_include_no_match`
+when the union matches no trackable files. Run `flowrs inspect PIPELINE -i INPUT_DIR` to compare
+the declaration with a real input tree. Reads outside the declared set can produce stale cache hits.
+Document layout and symlink assumptions in the pipeline's `README.md`, and list result-affecting
+parameter values outside `-i` in the `cache_key` of each affected cached step.
+
+Pipeline, step, and collection names must be non-empty. They cannot be `.`, contain a path separator,
+or contain `..`. Step `exec` paths are relative to `steps/`. Each `/`-separated part follows the
+same rule. Detector and hook paths must be bare filenames with the same restrictions.
+
+Put shared code and supporting assets in `lib/`, `bin/`, or `hooks/`. FlowRs supplies `stdlib/`.
+Large reference datasets are usually managed separately and passed through path parameters.
 
 <a id="stepsname--the-unit-of-work"></a>
 
@@ -52,29 +70,31 @@ timeout = 3600
 retries = 2
 retry_delay = 30
 trigger_rule = "all_success"
-outputs = ["${ITEM_DIR}/aligned.bam"]
+outputs = ["${ITEM_OUT}/aligned.bam"]
 ```
 
-| Field | Meaning |
-| --- | --- |
-| `exec`, `label` | Required executable path relative to `steps/` and human-readable label |
-| `depends_on` | Prerequisite step names |
-| `scatter` | Collection name; run once per item |
-| `gather` | Scattered step names whose batches must finish |
-| `threads` | Positive fixed count, limited to the run budget, or `"auto"` (default) |
-| `threads_weight` | Positive relative share for auto allocations; default 1 |
-| `timeout` | Seconds before termination with `TIMEOUT` (124); unset means no timeout |
-| `retries` | Additional attempts after failure; default 0, maximum 10 |
-| `retry_delay` | Seconds between attempts; default 0 |
-| `trigger_rule` | Upstream outcome condition; default `all_success` |
-| `teardown` | Run after the main DAG, including failure, unless cancelled; default false |
-| `outputs` | Paths checked for existence after exit 0 |
-| `cache` | Reuse declared results across runs; default false |
-| `cache_key` | Parameter names that affect cached results |
+| Field            | Meaning                                                                    |
+| ---------------- | -------------------------------------------------------------------------- |
+| `exec`, `label`  | Required executable path relative to `steps/` and human-readable label     |
+| `depends_on`     | Prerequisite step names                                                    |
+| `scatter`        | Collection name; run once per item                                         |
+| `gather`         | Scattered step names whose batches must finish                             |
+| `threads`        | Positive fixed count, limited to the run budget, or `"auto"` (default)     |
+| `threads_weight` | Positive relative share for auto allocations; default 1                    |
+| `timeout`        | Seconds before termination with `TIMEOUT` (124); unset means no timeout    |
+| `retries`        | Additional attempts after failure; default 0, maximum 10                   |
+| `retry_delay`    | Seconds between attempts; default 0                                        |
+| `trigger_rule`   | Upstream outcome condition; default `all_success`                          |
+| `teardown`       | Run after regular steps finish; default false                  |
+| `outputs`        | Paths checked for existence after exit 0                                   |
+| `cache`          | Reuse declared results across runs; default false                          |
+| `cache_key`      | Parameter names that affect cached results                                 |
 
-Use `depends_on` for scalar prerequisites or paired dependencies within one collection.
-A scalar consumer lists a scattered upstream in `gather`, without repeating it in `depends_on`.
-A step cannot both scatter and gather; teardown steps cannot scatter.
+Use `depends_on` for scalar prerequisites or dependencies paired within one collection. A scalar step
+that consumes a scattered step lists it in `gather`, not in `depends_on`. Dependencies cannot cross
+between regular work and the teardown phase. Teardown steps may depend on other teardown steps, and
+their trigger rules apply within that phase. Teardown steps cannot cache or scatter. A step cannot
+both scatter and gather.
 
 ```toml
 [steps.summarize]
@@ -84,12 +104,17 @@ gather = ["align"]
 outputs = ["${OUT_DIR}/summary.tsv"]
 ```
 
-Scalar outputs accept a leading `${OUT_DIR}`, `${WORK_DIR}`, `${TMP_DIR}`, or an absolute path.
-`${CACHE_DIR}` requires `cache = true`; a cached scalar output must be below `${CACHE_DIR}` so a
-hit can restore it. Scattered outputs must be below `${ITEM_DIR}`, including cached outputs; the
-root itself is not an output. `${INPUT_DIR}`, unknown or additional variables, and `.` or `..`
-components are refused. Steps sharing an item's directory must declare distinct, non-overlapping
-output paths.
+Declare the files or directories FlowRs should check after a step succeeds. A declared path must be
+below `${OUT_DIR}` for a scalar step or below `${ITEM_OUT}` for a scattered step. The root itself is
+not an output. Temporary paths under `${TMP_DIR}` or `${ITEM_TMP}` cannot be declared outputs.
+
+FlowRs rejects `${INPUT_DIR}`, unknown or additional variables, reserved first path segments under
+`${OUT_DIR}`, and `.` or `..` components. Distinct scalar steps cannot declare overlapping paths
+under `${OUT_DIR}`. All steps over one item share `${ITEM_OUT}`, so distinct steps over the same
+collection cannot declare overlapping item paths. One uncached step may declare overlapping paths
+of its own. A cached step cannot declare overlapping outputs because cache transport processes each
+declared path independently. Every cached step must declare at least one output so FlowRs knows what
+to restore on a cache hit.
 
 See [Dependencies and parallelism](dependencies.md) for trigger rules, thread allocations,
 scatter/gather, and teardown, and [Caching](running.md#caching) for reuse limits.
@@ -103,14 +128,15 @@ id_column = "sample_id"
 format = "tsv"
 ```
 
-`source` and `id_column` are required. The source is absolute or relative to the input directory;
-only a leading `${INPUT_DIR}` variable is supported. `id_column` names the TSV column or JSON key
-holding the item id. Optional `format` is `"tsv"` or `"json"`; otherwise the extension selects
-TSV (`.tsv`, `.txt`, `.tab`) or JSON (`.json`).
+Set both `source` and `id_column`. `source` can be an absolute path or a path relative to the input
+directory. If it uses `${INPUT_DIR}`, that variable must come first. `id_column` names the TSV column
+or JSON key that holds each item id. `format` is optional. Set it to `"tsv"` or `"json"`, or let
+FlowRs select TSV for `.tsv`, `.txt`, and `.tab` extensions. It selects JSON for `.json`.
 
-TSV needs a header and consistent row widths; JSON needs an array of objects. Ids must be present,
-non-empty, and unique, and the collection must contain items. Item ids are data, not path names:
-use `ITEM_DIR` and read fields from `FLOWRS_ITEM_FILE`.
+TSV files need a header and the same number of columns in every row. JSON files need an array of
+objects. Each item id must be present, non-empty, and unique, and the collection must contain at
+least one item. Treat ids as data, not path names. Use `ITEM_OUT` to write item results and read
+source fields from `FLOWRS_ITEM_FILE`.
 
 ### `[defaults]` - step fallbacks
 
@@ -138,51 +164,96 @@ readonly = false
 enum = [10, 20, 30]
 ```
 
-| Field | Meaning |
-| --- | --- |
-| `type` | Required: `string`, `integer`, `number`, or `boolean` |
-| `default` | Base fallback value |
-| `description` | Text shown by inspect |
-| `min`, `max` | Inclusive numeric bounds |
-| `exclusive_min`, `exclusive_max` | Strict numeric bounds |
-| `increment` | Numeric spacing from `min`; requires an effective `min` anchor |
-| `enum` | Typed list of permitted values |
-| `group` | Name of a declared parameter group |
-| `readonly` | Refuse explicit `-p`/`-c` overrides; default false |
-| `detector` | Filename under `bin/` that computes a default |
-| `profiles` | Categories selected by this parameter's value |
-| Profile sub-tables | Category-specific default and numeric bounds |
+| Field                            | Meaning                                                        |
+| -------------------------------- | -------------------------------------------------------------- |
+| `type`                           | Required: `string`, `integer`, `number`, or `boolean`          |
+| `default`                        | Base fallback value                                            |
+| `description`                    | Text shown by inspect                                          |
+| `min`, `max`                     | Inclusive numeric bounds                                       |
+| `exclusive_min`, `exclusive_max` | Strict numeric bounds                                          |
+| `increment`                      | Numeric spacing from `min`; requires an effective `min` anchor |
+| `enum`                           | Typed list of permitted values                                 |
+| `group`                          | Name of a declared parameter group                             |
+| `readonly`                       | Refuse explicit `-p`/`-c` overrides; default false             |
+| `detector`                       | Filename under `bin/` that computes a default                  |
+| `profiles`                       | Categories selected by this parameter's value                  |
+| Profile sub-tables               | Category-specific default and numeric bounds                   |
 
-Numeric bounds, increment, and enum apply together. An increment requires `min`; integer increments
-and integer minimum anchors must be whole numbers. A value is valid only when it is `min + n *
-increment` for a non-negative integer `n` and also satisfies all inclusive and exclusive bounds.
-Defaults follow the same rule, and an enum must contain at least one value on that sequence within
-the effective bounds.
-Number increment alignment allows floating-point rounding at the scale of the value and anchor,
-capped at one millionth of the increment. Integer alignment is exact. This tolerance does not relax
-inclusive or exclusive bounds, or enum membership.
-Parameter names are case-insensitive when supplied; scripts receive uppercase environment names.
+Numeric bounds apply only to `integer` and `number` parameters. Integer bounds retain all 64 bits,
+and fractional bounds admit the integers inside their interval. Values and bounds must be finite.
+An open interval must contain at least one representable value. `min` remains the increment anchor,
+even when `exclusive_min` sets a higher lower bound.
+
+Bounds, increments, and enums apply together. An increment requires `min`. For integer parameters,
+both the increment and its `min` anchor must be whole numbers. A value with an increment must equal
+`min + n * increment` for a non-negative integer `n`. Defaults follow the same rules. Every enum
+must contain at least one value allowed by the effective constraints in each reachable profile, and
+an enum cannot be empty.
+
+Number increment alignment allows floating-point rounding based on the value and anchor, up to one
+millionth of the increment. Integer alignment is exact. This tolerance never relaxes bounds or enum
+membership.
+
+#### Parameter names
+
+Names must match `[A-Za-z_][A-Za-z0-9_]*`: start with an ASCII letter or underscore, then use only
+ASCII letters, digits, or underscores. Names are case-insensitive and scripts receive them in
+uppercase. FlowRs rejects these names after converting them to uppercase:
+
+- Runtime and hook variables: `INPUT_DIR`, `OUT_DIR`, `TMP_DIR`, `LOG_DIR`, `WORK_DIR`, `TASKID`,
+  `FLOWRS_PIPELINE_NAME`, `FLOWRS_PIPELINE_VERSION`, `FLOWRS_UNIT`, `FLOWRS_UNIT_KIND`,
+  `FLOWRS_VERBOSITY`, `FLOWRS_ERROR_MAP`, `THREADS`, `OMP_NUM_THREADS`, `OMP_THREAD_LIMIT`,
+  `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `BLIS_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS`,
+  `NUMEXPR_NUM_THREADS`, `NUMEXPR_MAX_THREADS`, `RAYON_NUM_THREADS`, `POLARS_MAX_THREADS`,
+  `OMP_DYNAMIC`, `MKL_DYNAMIC`, `FLOWRS_COLLECTION`, `FLOWRS_ITEM_ID`, `FLOWRS_ITEM_INDEX`,
+  `FLOWRS_ITEM_FILE`, `ITEM_OUT`, `ITEM_TMP`, `FLOWRS_GATHER_MANIFEST`, `PYTHONPATH`,
+  `R_LIBS_USER`, `R_PROFILE_USER`, `BASH_ENV`, `EXIT_CODE`, `FAILED_STEP`, `ERROR_CODE`,
+  `CANCELLED`, and `CANCELLED_BY`.
+- Host and language variables: `PATH`, `HOME`, `USER`, `SHELL`, `PWD`, `OLDPWD`, `TMPDIR`, `LANG`,
+  `TZ`, `TERM`, `HOSTNAME`, `PYTHONHOME`, `R_LIBS`, `R_HOME`, `LD_LIBRARY_PATH`,
+  `DYLD_LIBRARY_PATH`, and `LIBRARY_PATH`.
+- Prefix families: every name beginning with `LC_` or `XDG_`.
+
+The process environment does not supply parameter values. Use `-p` or `-c`, or define values
+through detectors and manifest defaults.
 
 Resolution uses, highest first:
 
 ```text
-readonly gate > -p/-c > detected > profile default > base default > unset
+readonly gate > -p > config > compatible resume > detected > profile default > base default > unset
 ```
 
-On resume, recorded values sit below explicit overrides and above detection. Readonly parameters
-use the current manifest's defaults, including profile overrides; they cannot have detectors.
+On resume, recorded values come after explicit overrides and before detection. Readonly parameters
+use the current manifest's defaults, including profile overrides, and cannot have detectors.
 
 <a id="required-parameters"></a>
 
-A declared parameter must resolve before steps start. If no default, detector, profile default,
-or resume baseline supplies it, use `-p KEY=VALUE` or `-c FILE`. Missing parameters independent of
-detection and profile selection are reported together before detection; remaining missing values are
-checked after detection and profile selection. Both checks exit 64. There is no `required = true` field.
+Every declared parameter needs a value before steps start. If no default, detector, profile default,
+or resume baseline can provide one, pass it with `-p KEY=VALUE` or `-c FILE`.
 
-Config files accept JSON, TOML, or `KEY=VALUE` lines, selected by extension.
-Explicit `-p` values win over config values.
+FlowRs checks for missing values in two passes. Before detectors run, it reports all missing values
+that do not depend on detection or profile selection. After detection and profile selection, it
+reports any remaining missing values. Both checks exit 64. A missing profile selector is reported
+before FlowRs uses any defaults that depend on it.
+
+FlowRs also rejects unknown names, readonly overrides, invalid types, and domain violations it can
+check without detector results before running detectors. There is no `required = true` field.
+
+Config files use JSON, TOML, or `KEY=VALUE` lines. FlowRs selects the format by file extension.
+Explicit `-p` values override config values, and when `-p` repeats a parameter, the last value wins.
+
+Each config file may assign a parameter only once. For example, `X` and `x` are duplicates, as are
+two JSON keys both named `X`. Duplicates fail with exit code 64. FlowRs preserves whitespace in CLI
+strings. Environment-file and detector values follow their trimming rules. Parameter strings cannot
+contain NUL.
 
 <a id="detector--a-computed-default"></a>
+
+Use `flowrs inspect` to see whether a parameter is required and which values it accepts. Its JSON
+`effective` array contains one entry for each reachable profile, or one entry without `profile` when
+there are no profiles. Each entry can include `required`, `default`, `lower` and `upper` endpoints
+with `exclusive` flags, and an increment with its anchor. Optional fields are omitted when they do
+not apply.
 
 ### `detector` - a computed default
 
@@ -193,36 +264,44 @@ detector = "probe_reads.sh"
 default = 150
 ```
 
-The detector receives `-i INPUT_DIR -o OUT_DIR` and the unit environment, including validated
-parameters that need neither detection nor profile overrides. Supplied or resumed values are
-available even when that parameter declares a detector. A detector's unsupplied fallback default
-and any parameter with profile overrides remain unavailable. Every detector receives the same
-snapshot; answers from one detector do not become inputs to another. See the
-[script environment](runtime-contract.md#unit-variables) for the resolution rules.
+FlowRs runs the detector with `-i INPUT_DIR -o OUT_DIR` and the unit environment. The parameter
+snapshot includes supplied or resumed values for parameters without profile overrides, plus defaults
+for parameters that have no detector or profile override. Parameters with profile overrides are
+absent, as are unsupplied values that have detectors.
 
-Report a value to stderr:
+Every detector receives the same parameter snapshot. A value reported by one detector is not passed
+to another. See the [script environment](runtime-contract.md#unit-variables) for more about the
+snapshot.
+
+Use this helper to report a value to stderr.
 
 ```bash
 report_param READ_LENGTH 250
 # emits [FLOWRS:PARAM] READ_LENGTH=250
 ```
 
-A supplied or resumed value bypasses detection for that parameter. A script shared by other
-unsupplied parameters can still run; it runs once for the parameters needing answers.
+FlowRs skips detection for a parameter that already has a supplied or resumed value. If other
+unsupplied parameters use the same script, FlowRs still runs it once for those parameters.
 
-Report each answer once and only for parameters naming that script. Extra answers warn and are
-ignored. An omitted answer warns and uses the base default if present; without it, resolution
-fails. A nonzero exit, timeout, duplicate answer, or invalid value fails the run even with a default.
+Report each answer once, and only for parameters that name the detector script. Extra answers cause
+a warning and are ignored. If the script omits an answer, FlowRs warns. It uses the base default if
+one exists, and otherwise parameter resolution fails. A nonzero exit, timeout, duplicate answer, or
+invalid value fails the run even when a default exists.
 
-Detector logs are under `logs/detectors/`. Available successful detected values are grouped by
-script in `status.json.detectors`; this is not a complete detector execution history. Silent or
-failed executions can lack records, so consult logs and the run's failure. Resolved values are
-saved in `status.json.params`.
+Detector logs are under `logs/detectors/`. `status.json.detectors` groups successful detected values
+by script, but it is not a full execution history. A silent or failed detector may have no entry, so
+check its log and the run failure. Final resolved values are in `status.json.params`.
 
 ### `profiles` - category-specific defaults
 
-At most one parameter selects profiles. Its categories partition its domain: a string or numeric
-selector needs an enum; a boolean selector has the domain `true` and `false`.
+At most one parameter can select profiles. A string or numeric selector needs an enum to define its
+categories. A boolean selector has two categories, `true` and `false`. Every category member must
+satisfy the selector's bounds and increment, and every profile must contain a legal member. The
+mapping must include each legal selector value exactly once.
+
+Profile values inherit fields from the base declaration. When profiles exist, the base declaration
+is not an additional profile. Defaults must satisfy the constraints of every profile where they can
+apply. FlowRs checks a default's literal type even when a profile override replaces it.
 
 ```toml
 [params.read_type]
@@ -245,10 +324,10 @@ default = 35
 default = 75
 ```
 
-Member lists contain individual values, including for numeric selectors. Profile overrides allow
-`default`, `min`, `max`, `exclusive_min`, `exclusive_max`, and `increment`.
-Do not place an override on the selector itself or on a parameter with a detector.
-Readonly parameters may have profile overrides.
+List individual values in each selector category, including for numeric selectors. Profile
+overrides may set `default`, `min`, `max`, `exclusive_min`, `exclusive_max`, or `increment`.
+Do not put profile overrides on the selector or on a parameter with a detector. Readonly parameters
+may have profile overrides.
 
 <a id="errors--failures-the-pipeline-can-name"></a>
 
@@ -265,19 +344,19 @@ max_retries = 2
 help_url = "https://example.org/help/no-input"
 ```
 
-`code`, `exit_code`, `category`, and `message` are required. Codes use uppercase ASCII letters,
-digits, and underscores; names and exit codes must be unique. Declared exit codes occupy 1-63.
-Do not reuse built-in names. Category and message are descriptive; message has no placeholders.
+Set `code`, `exit_code`, `category`, and `message` on every error. Codes use uppercase ASCII
+letters, digits, and underscores. Codes and exit codes must be unique, and declared exit codes must
+be from 1 to 63. Do not reuse built-in names. `category` and `message` describe the error. The
+message does not support placeholders.
 
-Report a named failure with `die NO_INPUT_DATA "details"`. FlowRs records the resolved definition
-and passes the step's exit code through. Undeclared process exits can use other codes, so read the
-step record to distinguish them from engine failures.
+Report a named failure with `die NO_INPUT_DATA "details"`. FlowRs records the error definition and
+returns the step's exit code. A process can also exit with an undeclared code. Check the step record
+to distinguish that from an engine failure.
 
-`retryable` defaults to false, which stops retries for that declared error. When true,
-`max_retries` overrides the step retry count for the current failure. It bounds total retries
-across the step; changing exit codes does not reset the count. Timeouts, signal exits, and missing
-declared outputs are not retried.
-`help_url` is optional. See [Exit codes](exit-codes.md).
+`retryable` defaults to `false`, so that error is not retried. If it is `true`, `max_retries`
+overrides the step's retry count for that failure. It limits retries across the step, and changing
+exit codes does not reset the count. FlowRs does not retry timeouts, signal exits, or missing
+declared outputs. `help_url` is optional. See [Exit codes](exit-codes.md).
 
 <a id="pipelinehooks--lifecycle-scripts"></a>
 
@@ -291,40 +370,46 @@ on_failure = ["failure.sh"]
 on_error.NO_INPUT_DATA = ["no-input.sh"]
 ```
 
-Names resolve under `hooks/`. Extensions select interpreters, as for steps. Hooks are lifecycle
-scripts for author-defined side effects such as sending a notification, writing an audit record,
-emitting a metric, or cleaning up an external resource. They run outside the DAG: a step does not
-wait for a hook, and a hook's output is not a dependency. Use a regular or teardown step when the
-work must produce pipeline inputs or when its failure must fail the run.
+Hook names resolve under `hooks/`. As with steps, a file extension selects the interpreter. Use
+hooks for side effects such as notifications, audit records, metrics, or external cleanup. Hooks run
+outside the DAG. Steps do not wait for a hook, and hook output cannot be a step dependency. Use a
+regular or teardown step when the work must produce pipeline inputs or its failure must fail the run.
 
-The hook owns its operation and should exit nonzero when that operation fails. FlowRs owns the
-execution boundary: it launches the hook, captures its output, records exit 0 as completed and a
-nonzero exit as failed, and reports a warning without changing the run outcome. A wrapper that
-catches an internal error and returns 0 is therefore recorded as completed.
+Make each hook exit nonzero when its operation fails. FlowRs launches the hook, captures its output,
+records exit 0 as `completed` and a nonzero exit as `failed`, and reports a warning. Hook failures do
+not change the run outcome. A wrapper that catches an internal error and returns 0 is recorded as
+completed.
 
-| Hook | When it starts |
-| --- | --- |
-| `on_start` | After pipeline loading, before detection |
-| `on_success` | After successful main and teardown work |
-| `on_failure` | After failure or handled cancellation, once the lifecycle has started |
+| Hook            | When it starts                                                                                     |
+| --------------- | -------------------------------------------------------------------------------------------------- |
+| `on_start`      | After pipeline loading, before detection                                                           |
+| `on_success`    | After successful main and teardown work                                                            |
+| `on_failure`    | After failure or handled cancellation, once the lifecycle has started                              |
 | `on_error.CODE` | Once per run, on the first step or detector failure with that resolved code; excludes cancellation |
 
-Hooks run asynchronously; do not use `on_start` to prepare files required by steps. The invocation
-waits for started hooks before reporting its final result; each script has a five-minute timeout.
-Early refusals before `on_start`, such as a package-access failure, do not fire hooks.
+Hooks run asynchronously, so do not use `on_start` to prepare files that steps need. FlowRs waits
+for started hooks before reporting the final result. Each script has a five-minute timeout. Early
+refusals before `on_start`, such as a package-access failure, do not fire hooks.
 
-Each `on_error.CODE` list is admitted once per invocation, including a resumed invocation. Its
-scripts run in list order, and error-hook batches run one at a time outside the step thread budget.
-Repeated failures with the same code do not launch another batch, even if a hook fails, times out,
-is missing, or cannot launch. Distinct codes each get their own batch. All instance failures remain
-in `status.json`; `on_failure` still runs once at the end. The run waits for admitted batches,
-including those queued before cancellation, and each script's timeout starts when it executes.
+Each `on_error.CODE` list runs at most once per invocation, including a resumed invocation. Its
+scripts run in list order. Batches for different error codes run one at a time, outside the step
+thread budget. A repeated failure with the same code does not launch another batch, even if a hook
+fails, times out, is missing, or cannot launch. Each distinct code gets its own batch. All instance
+failures remain in `status.json`, and `on_failure` still runs once at the end. The run waits for
+admitted batches, including batches queued before cancellation. A script's timeout starts when it
+begins to run.
 
-`on_start` sees paths and parameters independent of detection or profile selection. Parameters that
-depend on detector answers or profile selection are absent. `on_success` receives `EXIT_CODE=0` and
-the complete resolved parameter set.
-`on_failure` receives `EXIT_CODE` when known and `FAILED_STEP` when applicable; cancellation
-adds `CANCELLED=1` and `CANCELLED_BY` (signal number). `on_error` receives `ERROR_CODE`.
+Hooks receive the engine path variables. Their parameters and outcome variables depend on when they run.
+
+- `on_start` and detectors receive the pre-detection parameter snapshot. Values that depend on
+  detector answers or profile selection are absent.
+- `on_success` receives the complete resolved parameters and `EXIT_CODE=0`.
+- `on_error` runs when a failure occurs. A detector failure happens before final resolution, so its
+  hook receives the pre-detection snapshot. A step failure happens after resolution, so its hook
+  receives the complete parameter set. `on_error` also receives `ERROR_CODE`.
+- `on_failure` receives `EXIT_CODE` when known and `FAILED_STEP` when applicable. Cancellation adds
+  `CANCELLED=1` and `CANCELLED_BY`, which is a signal number or `LEASE_LOSS`.
+
 Outcome variables from other phases are absent.
 
 `on_error` can name declared errors or built-ins such as `TIMEOUT`, `MISSING_OUTPUT`,
@@ -345,13 +430,14 @@ python = ["numpy", "pysam"]
 r = ["ggplot2"]
 ```
 
-Requirements install nothing and are not checked by run. Use
-`flowrs inspect PIPELINE --check-environment` on the execution machine.
-Python entries are import names, not distribution names, and are checked with `python3`.
+These entries only describe the environment. They do not install packages, and `flowrs run` does
+not check them. On the execution machine, run `flowrs inspect PIPELINE --check-environment` to check
+the listed requirements. Python entries are import names, not distribution names, and FlowRs checks
+them with `python3`.
 
-For pipeline directories, ELF checks need `readelf` and `ldconfig` on `PATH`. They check direct
-and transitive library presence, not symbols or versions. `$ORIGIN` paths are supported;
-`$LIB` and `$PLATFORM` are not expanded.
+For pipeline directories, checking ELF dependencies requires `readelf` and `ldconfig` on `PATH`.
+These checks find direct and transitive libraries, but do not check symbols or versions. FlowRs
+supports `$ORIGIN` paths. It does not expand `$LIB` or `$PLATFORM`.
 
 ### `[[constraints]]` - rules across parameters
 
@@ -362,12 +448,23 @@ require = "MODE == paired"
 message = "High quality requires paired mode"
 ```
 
-Expressions compare a parameter on the left with a literal on the right using
-`==`, `!=`, `>`, `<`, `>=`, or `<=`. If `when` is true and `require` is false, resolution fails
-at exit 64.
+Write each expression with a parameter on the left and a literal on the right. The supported
+operators are `==`, `!=`, `>`, `<`, `>=`, and `<=`. Strings and booleans support only `==` and `!=`.
+Required and detected parameters may appear in constraints.
 
-Referenced parameters need defaults in each reachable profile or base configuration.
-Invocation-only or detector-only values do not satisfy this compile-time rule.
+When you compile a manifest, FlowRs checks each constraint in every reachable profile. It holds
+declared defaults fixed and lets parameters without defaults range over their allowed values. If no
+assignment can satisfy a constraint, compilation rejects the manifest with exit code 78 and names
+the conflicting defaults. For example, a required `X` restricted to 1–2 always satisfies `X > 0`.
+If that condition requires `Y < 5`, a default of 10 for `Y` makes the manifest unsatisfiable.
+Changing `-p X=...` cannot make that default valid.
+
+FlowRs checks satisfiable constraints again against the complete run assignment. Numeric comparison
+literals follow IEEE semantics for `NaN` and infinity, but parameter values must be finite.
+
+If `when` is true and `require` is false, FlowRs exits 64 when either referenced value came from the
+CLI, config, or resume. It exits 78 when both values came from defaults or detection. Other supplied
+parameters do not affect this classification.
 
 ### `[groups.<name>]` - parameter grouping
 
