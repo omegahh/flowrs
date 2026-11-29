@@ -54,8 +54,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--skip-steps=[Skip the listed steps]:STEP:_default' \
 '--max-in-flight=[Concurrent items per scatter step (within -@)]:N:_default' \
 '--tmp-dir=[Temporary directory (default\: OUT_DIR/tmp)]:PATH:_files' \
-'(-s --start-step -e --end-step -k --skip-steps)--resume[Skip completed steps (conflicts with -s/-e/-k)]' \
-'--force[With --resume, reuse results after input/cache-key changes]' \
+'(-s --start-step -e --end-step -k --skip-steps)--resume[Continue a recorded run using the same -w and -t]' \
 '--keep-tmp[Keep temporary files after the run]' \
 '-q[Suppress all output except errors]' \
 '--quiet[Suppress all output except errors]' \
@@ -68,8 +67,8 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (create)
 _arguments "${_arguments_options[@]}" : \
-'-d+[Description written into the new manifest]:TEXT:_default' \
-'--description=[Description written into the new manifest]:TEXT:_default' \
+'(--update)-d+[Description written into the new manifest]:TEXT:_default' \
+'(--update)--description=[Description written into the new manifest]:TEXT:_default' \
 '--update[Refresh the scaffold files in an existing pipeline]' \
 '-q[Suppress all output except errors]' \
 '--quiet[Suppress all output except errors]' \
@@ -187,6 +186,8 @@ esac
 ;;
 (inspect)
 _arguments "${_arguments_options[@]}" : \
+'(--json --check-environment)-i+[Reconcile the declared input set against a directory]:INPUT_DIR:_files' \
+'(--json --check-environment)--input-dir=[Reconcile the declared input set against a directory]:INPUT_DIR:_files' \
 '--check-environment[Check host tools and packages instead of showing the manifest]' \
 '--json[Emit JSON on stdout instead of human-readable text]' \
 '-q[Suppress all output except errors]' \
