@@ -168,14 +168,15 @@ A gather execution reads `FLOWRS_GATHER_MANIFEST` for the item list:
   "step": "merge",
   "gathers": ["align"],
   "items": [
-    {"id": "S1", "index": 0, "step": "align", "item_out": "/work/run/items/samples/S1"}
+    {"id": "S1", "index": 0, "step": "align", "item_out": "/work/run/items/samples/S1", "status_file": "/work/run/status.json"}
   ]
 }
 ```
 
-The gather step's trigger rule counts each item as one upstream. `all_success` requires every item
-to succeed, `one_success` requires one or more, `all_failed` requires every item to fail, and
-`all_done` allows any outcome. `status.json` records item outcomes under the scattered step.
+The `status_file` path points to the run's `status.json`, which records item outcomes under the
+scattered step. The gather step's trigger rule counts each item as one upstream. `all_success`
+requires every item to succeed, `one_success` requires one or more, `all_failed` requires every
+item to fail, and `all_done` allows any outcome.
 
 Limit memory or I/O pressure with an item cap:
 
@@ -189,7 +190,8 @@ the run budget. Use the supplied `THREADS` value in each script.
 
 FlowRs identifies a collection by its parsed format, id column, item order, ids, and fields. A
 formatting change that leaves these unchanged can preserve the identity. When the identity changes,
-cached items get new keys. Resume warns about the change and retains eligible uncached item results.
+cached items get new keys. Resume warns about the change and retains eligible uncached item results
+when they declare no outputs or all their declared outputs still exist.
 
 <a id="teardown-steps"></a>
 
