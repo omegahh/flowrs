@@ -33,8 +33,9 @@ file needs no access setup. For access refusals, contact the publisher and see
 access. FlowRs creates the work directory after validation when it is absent. Use `-t` to keep
 several runs in one work directory, with a separate output directory for each task.
 
-Keep the work directory outside the input directory. FlowRs fingerprints the input tree, so writing
-run outputs into it can change cache identities and trigger resume warnings.
+Keep the work directory outside the input directory. By default, FlowRs fingerprints the whole
+input tree, so writing run outputs into it can change cache identities and trigger resume warnings.
+If the pipeline declares input include patterns, only matching files are fingerprinted.
 
 For parameter and run control details, see [Running a pipeline](running.md). Before a run, check
 that the pipeline's requirements are available:
