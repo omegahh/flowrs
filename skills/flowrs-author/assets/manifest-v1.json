@@ -141,7 +141,9 @@
         "exit_code": {
           "description": "Process exit code that signals this error (author band: 1..=63, unique).\nA step exits with this code to report the error; the engine maps it back.",
           "type": "integer",
-          "format": "int64"
+          "format": "int64",
+          "maximum": 63,
+          "minimum": 1
         },
         "help_url": {
           "description": "External URL for documentation/troubleshooting",
@@ -274,7 +276,7 @@
       "type": "object",
       "properties": {
         "include": {
-          "description": "Relative path patterns. `*` matches within one component and `**` matches whole components.",
+          "description": "Relative path patterns without empty, `.` or `..` components. `*` matches within one\ncomponent and `**` matches whole components.",
           "type": "array",
           "items": {
             "type": "string"
