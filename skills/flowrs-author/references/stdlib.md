@@ -229,13 +229,29 @@ Pass the value and a description in Bash, Python, and R. In C++, pass a Logger f
 `flowrs::require_file(log, path, "input file")`. `require_var` takes an environment variable name.
 
 Tool stdout and stderr already reach the unit log. Redirect stdout to a declared output when it
-contains the result. In Bash, pass each path as a quoted argument, e.g. `gzip -t "$input_path"`.
-The Bash `exec_cmd` family evaluates a command string. In Python, use
-`exec_cmd(["gzip", "-t", str(input_path)], shell=False)` to preserve argument boundaries.
-Python, R, and C++ `exec_cmd` propagate a failing command's exit code by default. In Bash, let
-`set -euo pipefail` propagate command and pipeline failures or handle them explicitly.
-Bash also offers `exec_cmd_silent`, `exec_cmd_optional`, and `exec_with_retry`. Use
-`exec_cmd_optional` only for work whose failure the step can tolerate.
+contains the result. Use `run` with an argument vector for ordinary tool calls. Values stay
+separate arguments, including paths with spaces:
+
+| Language | Direct command |
+| --- | --- |
+| Bash | `run gzip -t "$input_path"` |
+| Python | `run(["gzip", "-t", str(input_path)])` |
+| R | `run(c("gzip", "-t", input_path))` |
+| C++ | `flowrs::run(log, {"gzip", "-t", input_path})` |
+
+Use `run_sh` when a command needs shell syntax such as a pipe or redirection. Pass values
+separately and quote their positional parameters in the Bash script, for example
+`run_sh 'gzip -t -- "$1"' "$input_path"`. `run_sh` runs Bash with `pipefail`.
+
+Python, R, and C++ `run` and `run_sh` propagate the command's exit code by default. Set
+`check=False` to handle it yourself. Bash helpers return the command status, so `set -euo pipefail`
+in the step propagates failures. Each language supports an optional log file that receives both
+streams. Bash uses `--log FILE`; Python, R, and C++ use `log_file`. A relative log path resolves
+under `LOG_DIR`.
+
+Discard output with `run --log /dev/null -- COMMAND ARG...` in Bash or `log_file="/dev/null"` in
+Python, R, or C++. Tolerate a failure explicitly with `run ... || true` in Bash or `check=False`
+in Python, R, or C++.
 
 ## Sequence And Files
 
@@ -308,4 +324,4 @@ For a gather, load the JSON object at `FLOWRS_GATHER_MANIFEST` and iterate its `
 Each entry gives the producer `step`, item `id`, `index`, `item_out` directory, and `status_file`.
 Join `item_out` with the producer's documented output name. The manifest describes expected
 instances before work starts. If your trigger rule accepts failed items, read their recorded
-outcomes from `status.json` to decide which results to consume.
+outcomes from the `status_file` path to decide which results to consume.
