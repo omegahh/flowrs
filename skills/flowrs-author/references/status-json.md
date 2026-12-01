@@ -91,6 +91,8 @@ cached means outputs exist and were reused. skipped means no process ran; inspec
 The filtered, cancelled, and fail_fast reasons do not imply outputs exist. The user reason assumes
 outputs are available without verifying them; resume preserves the skip decision, but does not count
 that step as a retained completed result. This is not a fresh output check.
+Completed uncached work is retained on resume when it declares no outputs or all declared output
+paths still exist. Resume checks path existence, not output contents.
 
 ## Scattered Steps
 
