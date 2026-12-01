@@ -31,8 +31,9 @@ The author band is 1 through 63. Keep declared codes there. A step code is passe
 verbatim, so an undeclared step exit 77 is indistinguishable from an authorization identity failure when reading only
 the process code. Read status.json to identify the step.
 
-CLI argument-parser errors exit 64. A skipped or filtered step receives no fresh output check;
-run success does not prove its outputs exist.
+CLI argument-parser errors exit 64. User-skipped or filtered steps receive no fresh output check.
+On resume, completed uncached work is retained when it declares no outputs or all declared output
+paths still exist. Run success does not prove that every step's outputs exist.
 
 For an authoring failure, use the diagnostic `field` to locate the declaration. For a failing
 run, use the step's `exit_code`, `resolved_error` when present, and its process log. A run-layer
