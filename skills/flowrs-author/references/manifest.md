@@ -49,18 +49,18 @@ its rows reference. Changing a file outside the selected set can leave a cached 
 current. If a computation depends on whether a directory exists or is empty, keep whole-tree
 tracking.
 
-Use a nonempty list of patterns relative to the input directory. `*` matches within one path
-component and a whole `**` component matches zero or more components. The matcher treats `?`,
-brackets, and `${INPUT_DIR}` literally. FlowRs fingerprints matching files using their paths,
-sizes, and modification times. A regular-file symlink also contributes its target spelling and
-resolved file metadata.
+Use a nonempty list of patterns relative to the input directory. Patterns cannot contain empty,
+`.` or `..` path components. `*` matches within one path component and a whole `**` component
+matches zero or more components. The matcher treats `?`, brackets, and `${INPUT_DIR}` literally.
+FlowRs fingerprints matching files using their paths, sizes, and modification times. A
+regular-file symlink also contributes its target spelling and resolved file metadata.
 
 A run reports `input_include_no_match` if the combined patterns select zero trackable files.
 Matching `samples.tsv` alone can satisfy that check even when all referenced data files are
 missing. Describe required files, their formats and relationships in the pipeline README's
 `## Inputs` section. Have the consuming step check those assumptions before using the data.
-`flowrs inspect PIPELINE_DIR -i INPUT_DIR` counts each file under its first matching pattern
-and displays that README section alongside the counts.
+`flowrs inspect PIPELINE_DIR -i INPUT_DIR` counts each file under its first matching pattern so
+you can compare the report with the documented input contract.
 
 ## Steps
 
