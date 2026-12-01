@@ -113,8 +113,10 @@ cat work/first/hello.txt
 ```
 
 The file should contain `Hello from my pipeline!`. This example does not read input files, but `-i`
-still needs an existing directory. Keep the work directory outside the input directory so run
-outputs do not change the input fingerprint used for resume and caching.
+still needs an existing directory. By default, the input fingerprint covers the whole input tree.
+If the pipeline declares input include patterns, only matching files are fingerprinted. Keep the
+work directory outside the input directory so run outputs do not change the fingerprint used for
+resume and caching.
 
 Start with the console summary. For details, read `work/first/status.json` and
 `work/first/logs/hello.log`. Add `--keep-tmp` to inspect temporary files. The
