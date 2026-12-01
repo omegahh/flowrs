@@ -42,9 +42,9 @@ prepare that data and recognize the result. Keep all three in agreement when a c
 1. Run `flowrs compile PIPELINE_DIR --json`. It validates the manifest and graph, runs the Makefile
    when present, and checks the built tree. Read diagnostics on stdout by `code` and `field` and
    review warnings on stderr.
-2. Use `flowrs inspect PIPELINE_DIR -i INPUT_DIR` to compare tracked paths with the README and the
-   files the scripts read. Use `flowrs inspect PIPELINE_DIR --check-environment` separately for
-   declared host requirements.
+2. Use `flowrs inspect PIPELINE_DIR -i INPUT_DIR` to compare the reported tracked paths with the
+   README's input contract and the files the scripts read. Use `flowrs inspect PIPELINE_DIR
+   --check-environment` separately for declared host requirements.
 3. Run the small fixture in a fresh work directory outside the input tree. Compare actual output
    contents with the expected result. Exercise a documented failure that the compiler cannot see,
    such as a missing file referenced by a valid table. For cache or scatter changes, check reuse
