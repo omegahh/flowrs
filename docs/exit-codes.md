@@ -11,14 +11,15 @@
 | `78`          | Invalid manifest                                                       |
 | `79`          | No usable release grant or token                                       |
 | `80`          | A protected-release run lost its active server lease                   |
-| `120`         | `MISSING_OUTPUT`: a step exited 0 without a declared output            |
+| `120`         | `MISSING_OUTPUT`: a step exited 0 with a declared output missing       |
 | `121`         | `CACHE_INPUT_CHANGED`: conflicting shared-cache replacement detected   |
 | `124`         | `TIMEOUT`                                                              |
 | `126` / `127` | Not executable / command not found                                     |
 | `128+N`       | Signal termination, including signal-cancelled runs                    |
 
-CLI argument-parser errors exit 64. A skipped or filtered step gets no new output check, so a
-successful run does not guarantee that every step's outputs exist.
+CLI argument-parser errors exit 64. User-skipped or filtered steps get no fresh output check. On
+resume, completed uncached work is retained when it declares no outputs or all declared output
+paths still exist. A successful run does not guarantee that every step's outputs exist.
 
 Missing or invalid client settings for a protected release exit 64. This includes the server URL,
 CA certificate, and customer identity file. Customer identity or machine-policy refusals exit 77.
@@ -228,7 +229,7 @@ dependent findings. Fix the reported problems and validate again.
 | -------------------------- | ---------------------------------------------------------------------------------------------- |
 | `cache_incompatible_step`  | A cached step is teardown, has a non-all_success trigger, lacks outputs, or declares overlapping outputs. |
 | `cache_key_unknown_param`  | A `cache_key` entry names a param that is not declared.                                        |
-| `cache_key_readonly_param` | A cache key names a readonly parameter.                                                        |
+| `cache_key_readonly_param` | A step with `cache = true` lists a readonly parameter in `cache_key`.                           |
 
 **Invocation**
 
