@@ -82,7 +82,7 @@ These engine variables are absent when they do not apply.
 | `FLOWRS_ITEM_ID` | This step scatters; holds the original item id |
 | `FLOWRS_ITEM_INDEX` | This step scatters; holds its zero-based collection position |
 | `FLOWRS_ITEM_FILE` | This step scatters; points to JSON item metadata |
-| `FLOWRS_GATHER_MANIFEST` | This step gathers; points to the list of gathered instances |
+| `FLOWRS_GATHER_MANIFEST` | This step gathers; points to the JSON manifest of gathered instances |
 
 Use `${TASKID:-}` in Bash when the task id is optional. Read item data from
 `FLOWRS_ITEM_FILE`, and build item output paths from `ITEM_OUT` rather than the item id. FlowRs
@@ -126,9 +126,9 @@ trace messages that may be hidden from the console. Use `-v` to show debug messa
 trace messages there.
 
 Stdout and stderr can interleave, so use one stream when diagnostic order matters. FlowRs writes
-both streams to the unit log and scans stderr for tagged lines. It keeps at most 64 KiB of a stderr
-line in memory for tag parsing and excerpts. The complete line remains in the log, but an oversized
-line is not interpreted as a detector claim. If FlowRs cannot write or flush a unit log, the unit
-fails with an engine I/O error after its child process is drained.
+both streams to the unit log and scans at most the first 64 KiB of each stderr line for tags and
+failure excerpts. The complete line remains in the log, but an oversized line is not interpreted as
+a detector claim. If FlowRs cannot write or flush a unit log, the unit fails with an engine I/O error
+after its child process is drained.
 
 See [Read the result](getting-started.md#read-the-result) for the run files.
