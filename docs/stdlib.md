@@ -88,6 +88,27 @@ The first argument is treated as an error name only when it matches `FLOWRS_ERRO
 it is a message, and the exit code defaults to 1. Prefer declared error names to hardcoded numbers.
 Python and R expose `die`. C++ uses `log.die`.
 
+## Run external commands
+
+Use `run` with an argument vector for ordinary tools. Arguments remain separate even when they
+contain spaces, glob characters, quotes, dollar signs, or are empty. Use `run_sh` for pipelines,
+redirections, and other Bash syntax. Pass values as separate positional arguments and quote them
+inside the script.
+
+```bash
+run samtools index "$INPUT_DIR/reads.bam"
+run_sh 'gzip -t -- "$1"' "$INPUT_DIR/reads.fq.gz"
+```
+
+Python uses `run([...])` and `run_sh(script, *args)`. R uses `run(c(...))` and
+`run_sh(script, ...)`. C++ uses `flowrs::run(log, {...})` and
+`flowrs::run_sh(log, script, {...})`. The shell helper runs Bash with `pipefail`.
+
+Command output inherits the unit log. Each helper accepts a log file for combined stdout and
+stderr capture. Bash uses `--log FILE`; Python, R, and C++ use `log_file`. Python, R, and C++
+propagate failures by default and accept `check=False` for status handling. Bash returns the
+command status, so `set -euo pipefail` propagates failures.
+
 ## Report a detected parameter
 
 Use these helpers to send a detected parameter to FlowRs on stderr with the `[FLOWRS:PARAM]` tag:
@@ -145,9 +166,9 @@ compression. `text_health` checks encoding and null bytes. `fastq_health` and `f
 sniff the format of plain or gzipped input. These helpers use built-in error codes, so you do not
 need to declare them in `[[errors]]`. See [Exit codes](exit-codes.md#built-in-input-health-codes).
 
-By default, health checks inspect the first 8 KiB and may miss later corruption. A direct call to
-`read_head` reads 64 KiB by default. To check record structure more deeply, pass the number of
-records to inspect:
+Byte-oriented health checks inspect the first 8 KiB and may miss later corruption. FASTQ shape
+checks read the first three lines, so long reads are supported. A direct call to `read_head` reads
+64 KiB by default. To check record structure more deeply, pass the number of records to inspect:
 
 ```bash
 err=$(fastq_health "$INPUT_DIR/reads.fq.gz" 10000) || die "$err"
