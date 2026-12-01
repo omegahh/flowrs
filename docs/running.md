@@ -148,8 +148,9 @@ cache.
 FlowRs gives every cached step an identity. Change any of the following and the identity changes, so
 the entry no longer matches:
 
-- The input fingerprint — relative paths, file sizes, file modification times, directory names, and
-  regular-file symlink targets. Broken symlinks are warned about and excluded. Symlinks to
+- The input fingerprint — relative paths, file sizes, file modification times, directory names
+  when whole-tree tracking is configured, and regular-file symlink targets. Broken symlinks are
+  warned about and excluded. Symlinks to
   directories or special files are refused. FlowRs does not hash file contents
 - The step's script
 - The paths declared in `outputs`
@@ -210,8 +211,9 @@ Use `${TMP_DIR}` for anything temporary.
 
 ### Why resume exists
 
-A pipeline can run for hours or days. If a reboot or a full disk cuts a run short, resume keeps the
-work that finished and retries only the steps that failed or never started.
+A pipeline can run for hours or days. If a reboot or a full disk cuts a run short, resume keeps
+completed uncached work when it declares no outputs or all declared output paths still exist. It
+retries steps that failed, never started, or lost a declared output.
 
 ### Resume a run
 
@@ -245,17 +247,19 @@ changing a dependency.
 
 - **A new selected step runs.** It has no recorded result, so resume executes it. The recorded step
   selection can exclude a newly added step.
-- **An edited script does not re-run when the step is uncached and already completed.** Resume
-  judges a step by its recorded status, not by its file. The recorded `completed` stands even
-  though the script changed.
+- **An edited script does not re-run for an uncached completed step when it declares no outputs or
+  all its declared output paths still exist.** Resume does not compare the script with the recorded
+  run. If any declared output is missing, the step runs again. Resume checks path existence, not
+  output contents.
 - **A cached step looks up a new identity.** An edited script, a changed `cache_key` parameter, or a
   moved output gives it a different identity: it restores a matching entry if the cache already
   holds one, and executes on a miss.
 - **A changed dependency** can push a downstream step back into execution or leave it skipped,
   depending on whether its upstream still counts as satisfied.
 
-If you edited the script of an uncached step, resume will not pick it up. Run with a new task ID
-instead: that step executes under the new script, while cached steps still reuse entries that match.
+If you edited the script of an uncached step and it declares no outputs or its declared outputs all
+exist, resume keeps the prior result. Run with a new task ID when the step must execute under the
+changed script regardless of its outputs. Cached steps still reuse entries that match.
 
 ### After changing a parameter
 
@@ -266,7 +270,8 @@ Pass the corrected value with `-p` or `-c`. It is applied on top of the recorded
   parameter in the `cache_key` of each step whose outputs it affects so the change propagates to
   cached descendants.
 
-- **An uncached step that already completed does not re-run** because a parameter changed.
+- **An uncached completed step with no declared outputs or all declared outputs present does not
+  re-run** because a parameter changed. A missing declared output makes it run again.
 
 So changing a parameter does not automatically refresh every step that reads it. Before overriding,
 check which steps list that parameter in `cache_key`. If many steps read it, or you are unsure,
@@ -283,9 +288,10 @@ FlowRs does not hash file contents. An in-place edit that preserves a file's siz
 time can reuse the previous identity.
 
 **Uncached steps behave differently.** A step that completed last time keeps its outputs, whatever
-the input directory now contains. If the bad input reached an uncached step, cleaning the directory
-does not repair that step's result. Start a fresh run when the bad input may have touched uncached
-work.
+the input directory now contains, if it declares no outputs or all its declared output paths still
+exist. If an output is missing, the step runs again using the current input. If the bad input reached
+an uncached step and its outputs remain, cleaning the directory does not repair that step's result.
+Start a fresh run when the bad input may have touched uncached work.
 
 ## Cancel a run
 
