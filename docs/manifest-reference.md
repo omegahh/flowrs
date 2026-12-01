@@ -38,15 +38,17 @@ include = ["data/**", "runs/*/result.bin", "samples.tsv"]
 When omitted, the whole input tree contributes to the fingerprint. When present, `include` must
 contain at least one pattern, and only matching files contribute. `*` matches any bytes within one
 path component. `**` is a whole path component that matches zero or more components. Patterns match
-relative paths using `/`; `?` and regular-expression syntax are not supported. Directories are
-traversed but not fingerprinted, so steps must not depend on directory existence, emptiness, or
-listing order.
+relative paths using `/` and cannot contain empty, `.` or `..` path components. `?` and
+regular-expression syntax are not supported. Directories are traversed but not fingerprinted, so
+steps must not depend on directory existence, emptiness, or listing order.
 
 FlowRs filters unmatched entries before statting them. A run fails with `input_include_no_match`
 when the union matches no trackable files. Run `flowrs inspect PIPELINE -i INPUT_DIR` to compare
 the declaration with a real input tree. Reads outside the declared set can produce stale cache hits.
 Document layout and symlink assumptions in the pipeline's `README.md`, and list result-affecting
-parameter values outside `-i` in the `cache_key` of each affected cached step.
+parameter values outside `-i` in the `cache_key` of every step whose outputs they affect. This
+includes uncached producers when their outputs feed cached descendants, since upstream execution
+identities carry the declared effects to those descendants.
 
 Pipeline, step, and collection names must be non-empty. They cannot be `.`, contain a path separator,
 or contain `..`. Step `exec` paths are relative to `steps/`. Each `/`-separated part follows the
