@@ -58,10 +58,10 @@ make clean, then make before checking executable paths, rebuilding even after he
 failing stops compilation. Missing hooks produce warnings. Step paths resolve relative to `steps/`.
 
 Use `flowrs inspect PIPELINE -i INPUT_DIR` on a representative fixture. It reports how many files
-and bytes enter the input fingerprint and shows the `## Inputs` section when the pipeline README
-is available. With include patterns, the first match gets credit for each file. Check the untracked
-files for data your steps actually read. Run this text report separately from `--json` and
-`--check-environment`. Exercise the pipeline on the fixture to check its columns and contents.
+and bytes enter the input fingerprint. With include patterns, the first match gets credit for each
+file. Compare the report with the README's `## Inputs` section and check untracked files for data
+your steps actually read. Run this text report separately from `--json` and `--check-environment`.
+Exercise the pipeline on the fixture to check its columns and contents.
 
 Inspect shows basic identity and source metadata first, then Authorization for a protected package,
 then Pipeline settings, steps, parameters, constraints, errors, and hooks. Authorization includes
@@ -176,13 +176,15 @@ New `-p` and `-c` values override the recorded parameter baseline. Readonly para
 manifest defaults, including profile defaults. Explicit overrides of readonly parameters are
 refused during parameter resolution.
 
-Resume retains eligible completed uncached steps. Cached steps check their current identities,
-conditional steps are reevaluated, and teardown runs again except for prior user skips. Interpret drift warnings as follows.
+Resume retains eligible completed uncached steps when they declare no outputs or all declared
+output paths still exist. It checks path existence, not output contents. Steps with missing declared
+outputs execute again. Cached steps check their current identities, conditional steps are reevaluated,
+and teardown runs again except for prior user skips. Interpret drift warnings as follows.
 
 | Changed value | Consequence |
 | --- | --- |
 | Input fingerprint | Retained steps keep outputs from the recorded inputs. Each cached step looks up a key for the current fingerprint. |
-| Parameter listed in `cache_key` | The listed retained results keep their old outputs. Cached steps restore a matching entry for the new value or execute. |
+| Parameter listed in `cache_key` | Eligible uncached results keep their old outputs. Cached steps restore a matching entry for the new value or execute. |
 | Engine or pipeline version | Eligible completed steps stay in place. A version bump alone preserves cache keys. |
 | Collection digest | Every cached item checks a new key for the whole batch. Existing eligible uncached items can keep their outputs. |
 | Resolved profile | Retained steps keep outputs from the previous profile. |
