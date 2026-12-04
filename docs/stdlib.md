@@ -109,9 +109,26 @@ stderr capture. Bash uses `--log FILE`; Python, R, and C++ use `log_file`. Pytho
 propagate failures by default and accept `check=False` for status handling. Bash returns the
 command status, so `set -euo pipefail` propagates failures.
 
+## Validate required resources
+
+The table shows how each `require_*` helper reports a failed requirement. Reportable built-in names
+are available in `status.json` and can be used as `on_error` keys.
+
+| Helper | Checks | Error on failure |
+| --- | --- | --- |
+| `require_file(path, desc)` | Path is a file | `MISSING_INPUT` |
+| `require_dir(path, desc)` | Path is a directory | `MISSING_INPUT` |
+| `require_nonempty(path, desc)` | Path is a non-empty file | `MISSING_INPUT` |
+| `require_var(name, desc)` | Environment variable is non-empty | `MISSING_INPUT` |
+| `require_command(cmd, desc)` | Executable is on `PATH` | `COMMAND_NOT_FOUND` |
+| `require_package(pkg, desc)` | R only, installed package is available | Plain message, exit 1 |
+
+In C++, pass the logger first, as in `flowrs::require_file(log, path, "input file")`.
+
 ## Report a detected parameter
 
-Use these helpers to send a detected parameter to FlowRs on stderr with the `[FLOWRS:PARAM]` tag:
+Use these helpers to send a detected parameter to FlowRs on stderr. They emit the required timestamped
+`[FLOWRS:PARAM]` line, so do not construct the tag manually:
 
 | Language | Helper |
 | --- | --- |
@@ -119,6 +136,9 @@ Use these helpers to send a detected parameter to FlowRs on stderr with the `[FL
 | Python | `Logger().report_param("READ_LENGTH", "250")` |
 | R | `report_param("READ_LENGTH", "250")` |
 | C++ | `log.report_param("READ_LENGTH", "250")` |
+
+FlowRs trims whitespace around the reported value before type conversion and preserves whitespace
+inside it. Detector answers are one-line values.
 
 Report each parameter once per detector execution. Step scripts do not use this channel for
 parameter resolution. If a detector gives no answer, FlowRs uses the base default with a warning
@@ -128,8 +148,10 @@ is in the pipeline's detector. See [Detectors](manifest-reference.md#detector--a
 
 ## Check input files
 
-Input-health helpers return no error for healthy input and a built-in error name otherwise. These
-examples check a FASTQ file. In Python, R, and C++, `path` represents its file path.
+Health helpers return no error for healthy input and a reportable built-in name otherwise. An absent
+path returns `MISSING_INPUT`. A present path that cannot be read as a regular file returns
+`UNREADABLE`. FASTQ and FASTA helpers use the same path checks through `text_health`. These examples
+check a FASTQ file. In Python, R, and C++, `path` represents its file path.
 
 **Bash**
 
@@ -163,8 +185,10 @@ if (!err.empty()) log.die(err);
 
 `gzip_health` checks gzip magic, decompresses the beginning of the stream, and detects double
 compression. `text_health` checks encoding and null bytes. `fastq_health` and `fasta_health` also
-sniff the format of plain or gzipped input. These helpers use built-in error codes, so you do not
-need to declare them in `[[errors]]`. See [Exit codes](exit-codes.md#built-in-input-health-codes).
+sniff the format of plain or gzipped input. These helpers use reportable built-in error codes, so
+you do not need to declare them in `[[errors]]`. See
+[Exit codes](exit-codes.md#reportable-built-in-codes). Use `MISSING_DATABASE` with `die` when a
+required database is absent.
 
 Byte-oriented health checks inspect the first 8 KiB and may miss later corruption. FASTQ shape
 checks read the first three lines, so long reads are supported. A direct call to `read_head` reads
