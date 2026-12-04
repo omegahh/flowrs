@@ -29,7 +29,7 @@ FlowRs supplies the following variables to steps, detectors, and hooks:
 | FLOWRS_UNIT_KIND | step, hook, or detector |
 | THREADS | Threads granted to a step or detector; hooks receive 1 without holding a permit |
 | FLOWRS_VERBOSITY | 0 through 3, from -q, normal, -v, and -vv |
-| FLOWRS_ERROR_MAP | JSON map from error names to exit codes |
+| FLOWRS_ERROR_MAP | JSON map from declared and reportable built-in names to exit codes |
 
 Use FLOWRS_PIPELINE_NAME and FLOWRS_PIPELINE_VERSION for pipeline identity in reports and other
 hook side effects. They preserve the manifest values, replace inherited environment values, and are
@@ -87,10 +87,10 @@ when present.
 
 ## Logging
 
-Emit a tagged line on stderr:
+Emit a timestamped tagged line on stderr using the standard-library helpers:
 
 ~~~text
-[FLOWRS:INFO] message
+YY/MM/DD HH:MM:SS [FLOWRS:INFO] message
 ~~~
 
 Accepted levels are INFO, WARN, ERROR, DEBUG, and TRACE. INFO, WARN, and ERROR show at normal
@@ -105,6 +105,8 @@ Use these helpers:
 | Python | Logger().info, warn, debug, trace |
 | R | log_info, log_warn, log_debug, log_trace |
 | C++ | flowrs::Logger methods info, warn, debug, trace |
+
+The helpers add the required timestamp. Do not construct tagged lines manually.
 
 Do not use a log tag as the only failure signal. Use a nonzero exit or `die` to fail the script;
 missing declared outputs also fail the step after exit 0.
@@ -145,11 +147,15 @@ even when they start at different times. Do not read another detector's answers 
 resolution checks remaining required values and cross-parameter constraints after detection and
 profile selection.
 
-Report each answer on stderr:
+Report each answer on stderr through the standard-library helper:
 
 ~~~text
-[FLOWRS:PARAM] PARAM_NAME=value
+YY/MM/DD HH:MM:SS [FLOWRS:PARAM] PARAM_NAME=value
 ~~~
+
+The helper supplies the timestamp. Do not print `PARAM` lines directly.
+FlowRs trims whitespace around the reported value before type conversion and preserves whitespace
+inside it. Detector answers are one-line values.
 
 Use report_param in Bash, Logger().report_param in Python, report_param in R, and
 `log.report_param("NAME", "value")` on a `flowrs::Logger` in C++. One detector may answer several named parameters. Answer each parameter
@@ -227,6 +233,9 @@ Use require_file, require_dir, require_var, require_command, and require_nonempt
 require_package.
 Pass the value and a description in Bash, Python, and R. In C++, pass a Logger first:
 `flowrs::require_file(log, path, "input file")`. `require_var` takes an environment variable name.
+The common resource helpers report `MISSING_INPUT` for missing files, directories, variables, or
+empty required files. `require_command` reports `COMMAND_NOT_FOUND`. R's `require_package` uses a
+plain message and exits 1.
 
 Tool stdout and stderr already reach the unit log. Redirect stdout to a declared output when it
 contains the result. Use `run` with an argument vector for ordinary tool calls. Values stay
@@ -275,9 +284,11 @@ cannot be interpreted as detector claims.
 `timestr` and `elapsed_time` are available everywhere. Use `benchmark` in Bash or R,
 `Logger.benchmark` in Python, and `flowrs::Benchmark` in C++.
 
-## Input Health
+## Reportable Built-ins
 
-Health helpers return an empty result when healthy and an error name when unhealthy:
+Health helpers return an empty result when healthy and an error name when unhealthy. Absent paths
+return `MISSING_INPUT`; present paths that cannot be read as regular files return `UNREADABLE`.
+The reportable names are included in `FLOWRS_ERROR_MAP` and need no `[[errors]]` declaration.
 
 | Code | Name | Meaning |
 | --- | --- | --- |
@@ -289,8 +300,11 @@ Health helpers return an empty result when healthy and an error name when unheal
 | 105 | BINARY_CONTENT | Null bytes in text |
 | 106 | BAD_FASTQ_SHAPE | Invalid FASTQ shape |
 | 107 | BAD_FASTA_SHAPE | Invalid FASTA shape |
-| 108 | UNREADABLE | Missing or unreadable |
+| 108 | UNREADABLE | Present input cannot be read as a regular file |
 | 109 | INCOMPLETE_GZIP | Truncated gzip stream; depth checks only |
+| 110 | MISSING_INPUT | Required input is missing |
+| 111 | MISSING_DATABASE | Required database is missing |
+| 127 | COMMAND_NOT_FOUND | A command was not found: the step's program or a command it invoked |
 
 Use gzip_health, text_health, fastq_health, and fasta_health, then pass a returned name to die.
 Use the language's healthy-result check:
