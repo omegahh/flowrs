@@ -28,7 +28,8 @@ for automation because `run` has no `--json` option.
 Two things tell you how a run ended: the top-level `status` and the exit code. Success is
 `completed` and 0. Anything else is `failed`. An unhandled failure in the main pipeline takes
 precedence over teardown failures. If the main pipeline has none, the first unhandled teardown
-failure in step-name order supplies the exit code. A run stopped with Ctrl-C exits 130.
+failure in step-name order supplies the exit code. When Ctrl-C determines the run result, the exit
+code is 130.
 
 **What counts as handled.** A downstream step can handle a failure when it has a direct `depends_on`
 edge and declares `trigger_rule = "one_failed"` or `"all_failed"`. The handler must actually run.
@@ -113,8 +114,9 @@ depend on them still go ahead.
 
 FlowRs caches results so work can be reused across runs and pipelines. Before a cached step runs,
 FlowRs looks for a matching result in `WORK_DIR/.flowrs-cache`. On a hit, it restores the cached
-outputs to their declared paths using hard links. On a miss, the step runs and FlowRs publishes its
-outputs to the cache for later reuse.
+outputs to their declared paths. Regular files use hard links, symlinks are recreated, and directory
+outputs are mirrored recursively. On a miss, the step runs and FlowRs publishes its outputs to the
+cache for later reuse.
 
 ### Turning it on
 
@@ -138,10 +140,10 @@ Cached scalar outputs must live under `${OUT_DIR}`. Cached scattered outputs mus
 
 ### Filesystem requirement
 
-Both restoring and publishing depend on hard links. This works on most filesystems, NFS and Lustre
-included. Some FUSE filesystems do not support hard links: FlowRs warns when the first link attempt
-fails, disables caching for the rest of the run, and carries on — steps still run, just without a
-cache.
+Regular-file outputs use hard links when FlowRs restores or publishes cache entries. Symlinks are
+recreated, and directory outputs are mirrored entry by entry. Hard links work on most filesystems,
+including NFS and Lustre. Some FUSE filesystems do not support them. When a hard-link attempt fails,
+FlowRs warns, disables caching for the rest of the run, and continues executing steps.
 
 ### How FlowRs matches a cache entry
 
@@ -155,14 +157,15 @@ the entry no longer matches:
 - The step's script
 - The paths declared in `outputs`
 - The parameters listed in `cache_key`
-- The identity of upstream steps — so a change upstream invalidates the cache of everything
-  downstream
+- The execution identities of upstream steps — changes to their hashed computation contracts
+  propagate to downstream identities
 - For scattered steps, the parsed collection and item identity
 - For protected releases, the signed runtime identity
 
 A new tool version, a different thread count, or a parameter omitted from `cache_key` on every step
 whose outputs it affects does not change the identity. FlowRs cannot see those influences, so keeping
-them stable is your job.
+them stable is your job. Producer metadata such as pipeline versions and step labels is not part of
+cache equality.
 
 List each parameter in the `cache_key` of every step whose outputs it affects. Upstream execution
 identities carry those declared effects to cached descendants.
@@ -191,17 +194,20 @@ Clearing means removing entries from `.flowrs-cache`. That does not remove run o
 recomputes whatever it needs.
 
 Do not clear the cache while another run is using it. A step that is reading an entry when it is
-removed reports `CACHE_INPUT_CHANGED` (121). Its upstream changed while it was running, so FlowRs
-cannot trust the result. Check that no run is using the work directory before removing cache entries.
+removed or replaced reports `CACHE_INPUT_CHANGED` (121). FlowRs records the cache publication
+generation it observed and detects when that publication changes or disappears, even if a matching
+cache key is later published again. Check that no run is using the work directory before removing
+cache entries.
 
 ### Outputs are write-once
 
-Declared outputs and their cache copies share the same file through hard links. After a run finishes,
-do not edit a cached output:
+Regular-file outputs and their cache copies share a file through hard links. After a run finishes,
+keep cached outputs write-once:
 
-- **Editing one in place** changes the cached copy too.
-- **Replacing it with a new file** detaches it from the cache. The next cache hit restores the
-  cached content over it.
+- **Editing a regular file in place** changes the cached copy too. FlowRs recreates symlinks instead
+  of hard-linking them.
+- **Replacing a regular-file output with a new file** detaches it from the cache. The next cache hit
+  restores the cached content over it.
 - **Writing to an upstream step's declared output from downstream** corrupts that step's cache
   entry.
 
@@ -281,9 +287,10 @@ start a fresh run.
 
 Input fingerprints include relative paths, file sizes and file modification times, directory names
 when no input patterns are declared, and regular-file symlink target state. Broken symlinks are
-warned about and ignored. Symlinks to directories or special files fail fingerprinting. Changes to
-tracked metadata change every cached step's input identity, so each restores a matching entry if the
-cache holds one and executes otherwise.
+warned about and ignored. Files beginning with `.nfs` are ignored because NFS creates them as ghost
+files after an open file is unlinked. Symlinks to directories or special files fail fingerprinting.
+Changes to tracked metadata change every cached step's input identity, so each restores a matching
+entry if the cache holds one and executes otherwise.
 FlowRs does not hash file contents. An in-place edit that preserves a file's size and modification
 time can reuse the previous identity.
 
@@ -312,6 +319,11 @@ status.json records which signal arrived.
 If a protected-release run loses its active server lease, FlowRs exits 80 and records
 `stop_cause: "LEASE_LOSS"` with the renewal error. An earlier unhandled pipeline failure keeps its
 exit code.
+
+An internal scheduler error also stops unfinished work. Running step rows become `cancelled`, and
+pending rows become `skipped` with `skip_reason: "cancelled"`. The run is `failed` and records the
+error in `failure`, but this path does not set `stop_cause` because no external cancellation caused
+it.
 
 ### Hooks and a second signal
 
@@ -344,17 +356,16 @@ in `OUT_DIR` or `ITEM_OUT`.
 
 ## If FlowRs hangs or exits unexpectedly
 
-A filesystem call that never returns makes FlowRs look frozen. The usual cause is a work directory
-on a network filesystem such as NFS whose server has gone away, but a failing local disk behaves
-the same way: reads and writes do not report errors, they simply never come back.
+A blocked filesystem call can make FlowRs appear frozen, often when a network filesystem such as
+NFS stops responding. A failing local disk can behave the same way.
 
-It does not stay frozen: after five minutes without progress it exits on its own, and the exit code
-says why.
-
-The filesystem is not responding at that point, so FlowRs cannot clean up either — removing files
-would block in the same place. It exits and leaves this run's temporary files and directory lock in
-place. Once the filesystem is back and the old processes are gone, `--resume` removes them and
-starts fresh. Running without `--resume` reports the directory as in use.
+Supervised cache filesystem operations have a five-minute idle timeout, reset whenever the worker
+reports progress. On timeout, FlowRs gives the worker five seconds to stop. If it remains stuck,
+FlowRs exits and retains the run claim and scratch rather than cleaning up beneath a live writer.
+The final `status.json` may be incomplete. After filesystem access returns and all processes from
+the old run have exited, `--resume` can recover the run. Without `--resume`, FlowRs reports the
+directory as in use. Other filesystem work, including input fingerprinting and package extraction,
+may remain blocked beyond this cache-operation timeout.
 
 In rare cases a process sits in an uninterruptible kernel wait, and even `kill` has to wait for it
 to come out.
