@@ -11,6 +11,7 @@
 Read status.json after a run. The file is written atomically and incrementally. It is the
 machine-readable run result; console prose is not a data interface. Early validation refusals can
 leave no record. Check that the file belongs to this invocation before using a prior run's result.
+For an ordered failure-triage procedure, see [Troubleshooting FlowRs pipelines](troubleshooting.md).
 
 ## Location And Version
 
@@ -51,12 +52,15 @@ and teardown handlers cannot handle main-DAG failures. A failed handler must its
 skipped, cached, and cancelled handlers do not count. Gather-only edges and all other trigger rules
 do not handle failures. Handled teardown failures remain in the step records.
 
-A cancelled run finalizes as failed and sets stop_cause. Lease loss also records its renewal failure
-in `failure`. Step failure rows retain their status,
-exit code, and error details after handling; failure records an error reported by the run layer,
-including setup failures. An unhandled main-DAG failure takes precedence. With no such failure,
-the first unhandled teardown failure in step-name order supplies the exit code. Terminal hooks
-follow the final run outcome; on_error still reports resolved errors even when later handled.
+An externally cancelled run finalizes as failed and sets `stop_cause`. Lease loss also records its
+renewal failure in `failure`. An internal scheduler error stops unfinished work too. Running step
+rows become `cancelled`, and pending rows become `skipped` with `skip_reason: "cancelled"`; the run
+is `failed` with the scheduler error in `failure`, and this path does not set `stop_cause`. Step
+failure rows retain their status, exit code, and error details after handling; failure records an
+error reported by the run layer, including setup failures. An unhandled main-DAG failure takes
+precedence. With no such failure, the first unhandled teardown failure in step-name order supplies
+the exit code. Terminal hooks follow the final run outcome; on_error still reports resolved errors
+even when later handled.
 
 An empty params object means the run accepted a parameter set with no parameters. An absent
 params field means no resolved set was accepted; it cannot supply a resume baseline.
@@ -88,6 +92,8 @@ Each value in steps has:
 | items | array, absent | Aggregate scattered-step item summaries |
 
 cached means outputs exist and were reused. skipped means no process ran; inspect skip_reason.
+`cancelled` can reflect an external cancellation or unfinished work stopped by an internal scheduler
+error. `skip_reason: "cancelled"` can likewise describe pending work stopped by either cause.
 The filtered, cancelled, and fail_fast reasons do not imply outputs exist. The user reason assumes
 outputs are available without verifying them; resume preserves the skip decision, but does not count
 that step as a retained completed result. This is not a fresh output check.
