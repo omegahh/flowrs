@@ -1,4 +1,4 @@
-# Exit Codes And Diagnostics
+# Exit codes and diagnostics
 
 ## Contents
 
@@ -19,13 +19,18 @@
 | 78 | Manifest is invalid |
 | 79 | The release server reports no usable grant or token |
 | 80 | A protected-release run lost its active server lease |
-| 100–119 | Reserved input-health band; 100–109 are assigned |
+| 100–119 | Reserved for reportable input built-ins; 100–111 are assigned |
 | 120 | Declared output missing after exit 0 |
 | 121 | Conflicting shared-cache replacement detected; resolve the conflict and rerun |
 | 124 | Step timeout |
-| 126 | Command found but not executable |
-| 127 | Command not found |
+| 126 | Engine-reserved: command found but not executable; not reportable through `die` |
+| 127 | `COMMAND_NOT_FOUND`, a reportable built-in |
 | 128+N | Signal termination, including signal-cancelled runs |
+
+Codes 120–126 are engine-reserved and cannot be reported through `die`. Reportable built-ins are
+included in `FLOWRS_ERROR_MAP`, need no declaration, and cannot be redeclared. Engine-reserved
+names remain valid `[pipeline.hooks.on_error]` keys but are not included in `FLOWRS_ERROR_MAP`.
+Code 128 is reserved as the signal base, and actual signal exits begin at 129.
 
 The author band is 1 through 63. Keep declared codes there. A step code is passed through
 verbatim, so an undeclared step exit 77 is indistinguishable from an authorization identity failure when reading only
@@ -38,6 +43,8 @@ paths still exist. Run success does not prove that every step's outputs exist.
 For an authoring failure, use the diagnostic `field` to locate the declaration. For a failing
 run, use the step's `exit_code`, `resolved_error` when present, and its process log. A run-layer
 failure may instead appear in the top-level `failure` object.
+For the full path from command output to the failing unit log, see
+[Troubleshooting FlowRs pipelines](troubleshooting.md).
 
 For protected-package setup, exit 64 can indicate an invalid `FLOWRS_RELEASE_SERVER`,
 `FLOWRS_RELEASE_CA`, or identity key path. The identity defaults to `~/.flowrs/identity.pem`
@@ -122,6 +129,7 @@ usually yields one diagnostic because parsing stops before validation.
 | Code | Raised when |
 | --- | --- |
 | `invalid_collection_source` | A `[collections.<name>] source` is empty or uses variables other than a leading `${INPUT_DIR}`. |
+| `collection_format_required` | A collection source has no recognized extension and its `format` is omitted. |
 | `invalid_collection_name` | A collection name is empty, or contains a path separator or `..`. |
 | `invalid_collection_id_column` | A `[collections.<name>] id_column` is empty. |
 | `unknown_collection` | A `scatter` names a collection the manifest does not declare. |
