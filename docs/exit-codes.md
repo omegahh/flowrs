@@ -11,11 +11,16 @@
 | `78`          | Invalid manifest                                                       |
 | `79`          | No usable release grant or token                                       |
 | `80`          | A protected-release run lost its active server lease                   |
+| `100–119`     | Reserved for reportable input built-ins; 100–111 are assigned          |
 | `120`         | `MISSING_OUTPUT`: a step exited 0 with a declared output missing       |
 | `121`         | `CACHE_INPUT_CHANGED`: conflicting shared-cache replacement detected   |
 | `124`         | `TIMEOUT`                                                              |
-| `126` / `127` | Not executable / command not found                                     |
+| `126`         | Command found but not executable                                       |
+| `127`         | `COMMAND_NOT_FOUND`, a reportable built-in                              |
 | `128+N`       | Signal termination, including signal-cancelled runs                    |
+
+Codes 120–126 are engine-reserved and are not reportable through `die`. Code 127 is reportable.
+Code 128 is the reserved signal base, and actual signal exits begin at 129.
 
 CLI argument-parser errors exit 64. User-skipped or filtered steps get no fresh output check. On
 resume, completed uncached work is retained when it declares no outputs or all declared output
@@ -39,9 +44,10 @@ Step exit codes pass through unchanged, including codes outside the author band.
 77 without a declared error can look like a customer authorization failure. Read `status.json` to
 identify the step and its code.
 
-## Built-in input-health codes
+## Reportable built-in codes
 
-These names can be passed to `die` without an `[[errors]]` declaration.
+These names can be passed to `die` without an `[[errors]]` declaration. They are included in
+`FLOWRS_ERROR_MAP` and cannot be redeclared.
 
 | Code | Name                | Meaning                                         |
 | ---- | ------------------- | ----------------------------------------------- |
@@ -53,8 +59,19 @@ These names can be passed to `die` without an `[[errors]]` declaration.
 | 105  | `BINARY_CONTENT`    | Null bytes in text                              |
 | 106  | `BAD_FASTQ_SHAPE`   | Invalid FASTQ shape                             |
 | 107  | `BAD_FASTA_SHAPE`   | Invalid FASTA shape                             |
-| 108  | `UNREADABLE`        | Missing or unreadable input                     |
+| 108  | `UNREADABLE`        | Present input cannot be read as a regular file  |
 | 109  | `INCOMPLETE_GZIP`   | Truncated gzip encountered during a depth check |
+| 110  | `MISSING_INPUT`     | A required input is missing                     |
+| 111  | `MISSING_DATABASE`  | A required database is missing                  |
+| 127  | `COMMAND_NOT_FOUND` | A command was not found: the step's program or a command it invoked |
+
+`gzip_health` and `text_health` return `MISSING_INPUT` for absent paths and `UNREADABLE` for
+present paths that cannot be read as regular files. FASTQ and FASTA health checks return the same
+names through `text_health`.
+
+Engine-reserved outcomes such as `TIMEOUT`, `MISSING_OUTPUT`, `NOT_EXECUTABLE`, and signal names
+can be matched by `on_error` hooks, but are not available through `die` or included in
+`FLOWRS_ERROR_MAP`.
 
 See the [standard library guide](stdlib.md#check-input-files) for checks and their inspection limits.
 
@@ -142,6 +159,7 @@ dependent findings. Fix the reported problems and validate again.
 | Code                              | Raised when                                                                                     |
 | --------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `invalid_collection_source`       | A `[collections.<name>] source` is empty or uses variables other than a leading `${INPUT_DIR}`. |
+| `collection_format_required`      | A collection source has no recognized extension and its `format` is omitted.                 |
 | `invalid_collection_name`         | A collection name is empty, or contains a path separator or `..`.                               |
 | `invalid_collection_id_column`    | A `[collections.<name>] id_column` is empty.                                                    |
 | `unknown_collection`              | A `scatter` names a collection the manifest does not declare.                                   |
