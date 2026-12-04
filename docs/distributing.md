@@ -31,10 +31,11 @@ Create a packaged pipeline (a plaintext `.flowpkg`) from a validated source tree
 flowrs compile demo -o demo.flowpkg
 ```
 
-Each package document, including the manifest, must fit within 1 MiB. The extracted package tree
-can contain up to 1 GiB of expanded TAR data and 10,000 archive entries across all payloads. FlowRs
-applies these limits when it inspects a package too. Keep large datasets outside the package and
-pass their paths as parameters.
+Each package document, including the manifest, must fit within 1 MiB. Full package extraction is
+limited to 1 GiB of expanded TAR data and 10,000 archive entries across all payloads. Plain-package
+inspection checks the full extracted tree. Protected-package inspection checks the manifest, while
+the full-tree limits are checked when FlowRs extracts the complete package. Keep large datasets
+outside the package and pass their paths as parameters.
 
 The runner can pass the package directly to `flowrs run` or register it to use a short name:
 
