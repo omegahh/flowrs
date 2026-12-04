@@ -28,8 +28,9 @@ Use the command that matches the operation:
 | `flowrs run PIPELINE ...` | Execute a pipeline |
 
 `PIPELINE` accepts a registered name, a directory, or a `.flowpkg` path. Read the run result
-from `status.json`. For machine-readable compilation, inspection, and failure reporting, see
-[Exit codes and diagnostics](exit-codes.md#json-envelope).
+from `status.json`. For run failures, use the ordered guide in
+[Troubleshooting FlowRs pipelines](troubleshooting.md). For machine-readable compilation and
+inspection, see [Exit codes and diagnostics](exit-codes.md#json-envelope).
 
 ## Create
 
@@ -240,10 +241,12 @@ inputs, and upstream identities. Keep other influences out of cached output or m
 yourself. A new task id alone does not invalidate the shared cache.
 
 A cache hit is cached, not skipped. Concurrent cold runs execute independently. After execution,
-publication takes a lock with a fixed 600-second deadline. If another run already published or holds
-a live publication lock, the run keeps its own outputs and succeeds without publishing. Later runs
-restore the winner. Writers may replace an incomplete entry while another run uses it.
-Consumed publications are checked before and after each executing step, including teardown.
+publication takes a lock whose mtime is refreshed every 100 seconds. A lock with no heartbeat for
+more than 200 seconds is treated as stale. If another run already published or holds a live
+publication lock, the run keeps its own outputs and succeeds without publishing. Later runs restore
+the winner. Writers may replace an incomplete entry while another run uses it.
+Consumed publications are checked before execution and after successful execution, including
+teardown.
 Replacement fails the affected run with CACHE_INPUT_CHANGED (121), even if the original cache
 key is restored, and affected consumers do not publish derived cache entries. Resolve the conflict
 and rerun. Checks do not lock readers or undo a step's external side effects.
