@@ -42,17 +42,21 @@ relative paths using `/` and cannot contain empty, `.` or `..` path components. 
 regular-expression syntax are not supported. Directories are traversed but not fingerprinted, so
 steps must not depend on directory existence, emptiness, or listing order.
 
-FlowRs filters unmatched entries before statting them. A run fails with `input_include_no_match`
-when the union matches no trackable files. Run `flowrs inspect PIPELINE -i INPUT_DIR` to compare
+FlowRs traverses the tree to find candidate files and skips unmatched files before adding their
+metadata to the fingerprint. A run fails with `input_include_no_match` when the union matches no
+trackable files. Run `flowrs inspect PIPELINE -i INPUT_DIR` to compare
 the declaration with a real input tree. Reads outside the declared set can produce stale cache hits.
 Document layout and symlink assumptions in the pipeline's `README.md`, and list result-affecting
 parameter values outside `-i` in the `cache_key` of every step whose outputs they affect. This
 includes uncached producers when their outputs feed cached descendants, since upstream execution
 identities carry the declared effects to those descendants.
 
-Pipeline, step, and collection names must be non-empty. They cannot be `.`, contain a path separator,
-or contain `..`. Step `exec` paths are relative to `steps/`. Each `/`-separated part follows the
-same rule. Detector and hook paths must be bare filenames with the same restrictions.
+The manifest requires string values for `[pipeline].name` and `[pipeline].version`. Manifest
+validation does not apply path-segment rules to those metadata values. `flowrs create` and explicit
+registry names have separate path-safety validation. Step and collection names must be non-empty.
+They cannot be `.`, contain a path separator, or contain `..`. Step `exec` paths are relative to
+`steps/`. Each `/`-separated part follows the same rule. Detector and hook paths must be bare
+filenames with the same restrictions.
 
 Put shared code and supporting assets in `lib/`, `bin/`, or `hooks/`. FlowRs supplies `stdlib/`.
 Large reference datasets are usually managed separately and passed through path parameters.
@@ -133,7 +137,8 @@ format = "tsv"
 Set both `source` and `id_column`. `source` can be an absolute path or a path relative to the input
 directory. If it uses `${INPUT_DIR}`, that variable must come first. `id_column` names the TSV column
 or JSON key that holds each item id. `format` is optional. Set it to `"tsv"` or `"json"`, or let
-FlowRs select TSV for `.tsv`, `.txt`, and `.tab` extensions. It selects JSON for `.json`.
+FlowRs select TSV for `.tsv`, `.txt`, and `.tab` extensions or JSON for `.json`. Set `format`
+explicitly when the source has another or no extension.
 
 TSV files need a header and the same number of columns in every row. JSON files need an array of
 objects. Each item id must be present, non-empty, and unique, and the collection must contain at
@@ -216,8 +221,8 @@ uppercase. FlowRs rejects these names after converting them to uppercase:
   `DYLD_LIBRARY_PATH`, and `LIBRARY_PATH`.
 - Prefix families: every name beginning with `LC_` or `XDG_`.
 
-The process environment does not supply parameter values. Use `-p` or `-c`, or define values
-through detectors and manifest defaults.
+Only values supplied by `-p`, `-c`, resume data, detectors, or manifest defaults enter parameter
+resolution. FlowRs exports the resolved values to unit processes.
 
 Resolution uses, highest first:
 
@@ -278,12 +283,17 @@ Every detector receives the same parameter snapshot. A value reported by one det
 to another. See the [script environment](runtime-contract.md#unit-variables) for more about the
 snapshot.
 
-Use this helper to report a value to stderr.
+Use your script language's standard-library `report_param` helper to report a value to stderr. It
+adds the required timestamp. Do not construct the tagged line manually. In Bash:
 
 ```bash
 report_param READ_LENGTH 250
-# emits [FLOWRS:PARAM] READ_LENGTH=250
+# emits a timestamped [FLOWRS:PARAM] READ_LENGTH=250 line
 ```
+
+FlowRs trims whitespace around a detector's reported value before type conversion and preserves
+whitespace inside it. Detector values must fit on one line because the report protocol is
+line-oriented.
 
 FlowRs skips detection for a parameter that already has a supplied or resumed value. If other
 unsupplied parameters use the same script, FlowRs still runs it once for those parameters.
@@ -351,8 +361,9 @@ help_url = "https://example.org/help/no-input"
 
 Set `code`, `exit_code`, `category`, and `message` on every error. Codes use uppercase ASCII
 letters, digits, and underscores. Codes and exit codes must be unique, and declared exit codes must
-be from 1 to 63. Do not reuse built-in names. `category` and `message` describe the error. The
-message does not support placeholders.
+be from 1 to 63. Do not reuse a FlowRs-reserved name. Reportable built-ins can be passed to `die`
+without a declaration, while engine-reserved names are not available through `die`. `category`
+and `message` describe the error. The message does not support placeholders.
 
 Report a named failure with `die NO_INPUT_DATA "details"`. FlowRs records the error definition and
 returns the step's exit code. A process can also exit with an undeclared code. Check the step record
@@ -417,8 +428,9 @@ Hooks receive the engine path variables. Their parameters and outcome variables 
 
 Outcome variables from other phases are absent.
 
-`on_error` can name declared errors or built-ins such as `TIMEOUT`, `MISSING_OUTPUT`,
-`NOT_EXECUTABLE`, `COMMAND_NOT_FOUND`, `UNKNOWN_ERROR`, and signal errors. Hooks receive
+`on_error` can name declared errors, reportable built-ins such as `MISSING_INPUT` and
+`COMMAND_NOT_FOUND`, or engine-reserved outcomes such as `TIMEOUT`, `MISSING_OUTPUT`,
+`NOT_EXECUTABLE`, `UNKNOWN_ERROR`, and signal errors. Hooks receive
 `THREADS=1`; keep them lightweight. Logs are under `logs/hooks/`; outcomes appear in
 `status.json.lifecycle_hooks`. Process launch failures warn without a record; a missing script
 is recorded as skipped. A hook's side effect is not guaranteed.
