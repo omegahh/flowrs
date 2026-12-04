@@ -108,7 +108,7 @@ pipeline with a small run:
 
 ```bash
 mkdir -p input
-flowrs run demo -i input -w work -t first -p message="Hello from my pipeline!"
+flowrs run demo -i input -w work -t first -p message='Hello from my pipeline!'
 cat work/first/hello.txt
 ```
 
@@ -142,9 +142,10 @@ output paths must not overlap each other. A directory output already includes it
 do not also list a child path.
 
 Treat declared outputs as write-once. Do not let downstream steps overwrite upstream outputs or
-edit published outputs in place. Hard links share data with the cache, and FlowRs does not check
-file contents. A replace-style edit such as `sed -i` detaches the run output. A later cache hit
-restores the cached content over it.
+edit published outputs in place. Regular-file outputs share data with the cache through hard links,
+and FlowRs does not check file contents. A replace-style edit such as `sed -i` detaches the run
+output. Symlinks are recreated in the cache. A later cache hit restores the published content over
+the declared output path.
 
 ## Keep and share the pipeline
 
