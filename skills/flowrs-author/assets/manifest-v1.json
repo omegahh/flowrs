@@ -61,7 +61,7 @@
       "type": "object",
       "properties": {
         "format": {
-          "description": "`tsv`, `json`, or absent to infer from the file's extension.",
+          "description": "`tsv`, `json`, or absent to infer from a `.tsv`, `.txt`, `.tab`, or `.json` extension.\nDeclare it when the source has another or no extension.",
           "anyOf": [
             {
               "$ref": "#/$defs/CollectionFormat"
@@ -710,7 +710,7 @@
           ],
           "format": "uint32",
           "default": null,
-          "minimum": 0
+          "minimum": 1
         },
         "timeout": {
           "description": "Optional timeout in seconds. Step is killed if it exceeds this duration.",
