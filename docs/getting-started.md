@@ -6,12 +6,15 @@ outputs. To build a pipeline, start with the [Pipeline author guide](authoring.m
 
 ## Install
 
-FlowRs releases provide a static Linux x86_64 binary. Download the archive from the
-[releases page](https://github.com/omegahh/flowrs/releases), unpack it, and put the binary on your
-`PATH`:
+FlowRs releases provide a static Linux x86_64 binary. Download the archive and its checksum from the
+[releases page](https://github.com/omegahh/flowrs/releases), verify the archive, unpack it, and put
+the binary on your `PATH`:
 
 ```bash
-tar xzf flowrs-*.tar.gz
+curl -LO https://github.com/omegahh/flowrs/releases/latest/download/flowrs-linux-x86_64.tar.gz
+curl -LO https://github.com/omegahh/flowrs/releases/latest/download/flowrs-linux-x86_64.tar.gz.sha256
+sha256sum -c flowrs-linux-x86_64.tar.gz.sha256
+tar xzf flowrs-linux-x86_64.tar.gz
 sudo install -m755 flowrs /usr/local/bin/flowrs
 flowrs --version
 ```
@@ -72,8 +75,8 @@ values. See [Resume](running.md#resume).
 
 ## Manage runs
 
-- `cache = true` in the manifest reuses a step's outputs across runs when its inputs are
-  unchanged. See [Caching](running.md#caching).
+- `cache = true` in the manifest reuses a step's outputs across runs when its tracked inputs and
+  full cache identity match. See [Caching](running.md#caching).
 - `--resume` continues the prior run using its recorded step selection; it cannot be combined with
   `-s`, `-e`, or `-k`.
 - `flowrs registry add demo.flowpkg --name demo` gives a package a stable name. Use `flowrs registry
