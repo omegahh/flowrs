@@ -220,8 +220,8 @@ them in uppercase, and reserves the following names and prefixes.
   `DYLD_LIBRARY_PATH`, and `LIBRARY_PATH`.
 - Prefix families: every name beginning with `LC_` or `XDG_`.
 
-The process environment does not supply parameter values. Use `-p` or `-c`, or define values
-through detectors and manifest defaults.
+Only values supplied by `-p`, `-c`, resume data, detectors, or manifest defaults enter parameter
+resolution. FlowRs exports the resolved values to unit processes.
 
 Resolve values in this order, highest first:
 
@@ -243,9 +243,12 @@ or defaults without detectors; readonly values come from current manifest defaul
 with profile overrides and unsupplied detector-backed parameters are absent, even if they have
 fallback defaults. Inherited values for absent parameter names are removed. Do not depend on
 another detector's answers: all detectors receive the same snapshot.
-Emit `[FLOWRS:PARAM] NAME=value` on stderr, once per answer. One script can answer for several
-parameters and runs once for the parameters needing detection. Explicit or resumed values bypass
+Use the standard-library `report_param` helper to emit each timestamped `[FLOWRS:PARAM] NAME=value`
+line on stderr. Do not construct the tag manually. One script can answer for several parameters and
+runs once for the parameters needing detection. Explicit or resumed values bypass
 detection for those parameters; the script may still run for other parameters sharing it.
+FlowRs trims whitespace around each reported value before type conversion and preserves whitespace
+inside it. Report one-line values.
 
 An omitted answer warns and uses the base default if one exists; otherwise resolution fails.
 Nonzero exits, timeouts, duplicate answers, and invalid values fail even when a default exists.
@@ -349,7 +352,8 @@ format = "tsv"
 ```
 
 Provide the collection file before the run starts. Set `format` to `tsv` or `json`, or omit it
-to infer it from the extension. TSV needs unique nonempty headers and rows of matching width.
+to infer it from a `.tsv`, `.txt`, `.tab`, or `.json` extension. Set it explicitly for other or
+extensionless sources. TSV needs unique nonempty headers and rows of matching width.
 JSON needs an array of objects with unique keys at every nesting level. Supply at least one item.
 `id_column` selects its id, which must be nonempty, unique within the collection, and free of NUL.
 Give the collection a valid single path component. Use the item id as data and `ITEM_OUT` as the
