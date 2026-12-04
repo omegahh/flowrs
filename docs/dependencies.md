@@ -157,9 +157,21 @@ and `ITEM_TMP`. Read fields such as input filenames from `FLOWRS_ITEM_FILE`. Ste
 share an item's `ITEM_OUT`, so each step must declare distinct output paths. Every step-item
 execution gets its own scratch directory under the run's `TMP_DIR`.
 
-Scattered steps over one collection pair by item. For example, `align/S1` finishes before
-`quantify/S1` starts. A scalar step uses `gather` to wait for a scattered batch. FlowRs refuses a
-direct dependency between steps over different collections. Use a gather step to combine them.
+Scattered steps over one collection pair by item when the downstream step declares a
+`depends_on` edge. For example:
+
+```toml
+[steps.quantify]
+exec = "quantify.sh"
+label = "Quantify samples"
+scatter = "samples"
+depends_on = ["align"]
+outputs = ["${ITEM_OUT}/quantification.tsv"]
+```
+
+With that edge, `align/S1` finishes before `quantify/S1` starts. Without it, the two executions are
+independent. A scalar step uses `gather` to wait for a scattered batch. FlowRs refuses a direct
+dependency between steps over different collections. Use a gather step to combine them.
 
 A gather execution reads `FLOWRS_GATHER_MANIFEST` for the item list:
 
