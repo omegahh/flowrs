@@ -141,3 +141,14 @@ For a different pipeline, choose cases that distinguish its own promises. A retr
 valid result. A gather should read the intended item outputs even when their IDs differ from their
 directory keys. If a tool or external dataset version can change the answer, account for it before
 testing cache reuse. A path parameter identifies a location, and a file can change at that location.
+
+## Review before release
+
+- The README describes the same inputs, parameters, outputs, and failure behavior implemented by
+  the manifest and scripts.
+- Every persistent output has a clear producer and a stable path. Temporary files use the scratch
+  roots, and downstream steps leave upstream outputs intact.
+- Input tracking and each cached step's `cache_key` cover all mutable values that can change its
+  result. Scripts pass `THREADS` to their tools and validate the files they consume.
+- A representative valid fixture produces the documented content. A meaningful invalid fixture
+  produces a useful error in the expected step or item record, with a log that explains the cause.
