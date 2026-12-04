@@ -1,12 +1,11 @@
 # FlowRs documentation
 
-Choose a section based on your task. Start with [Getting started](getting-started.md) to run an
-existing pipeline, or the [Pipeline author guide](authoring.md) to build one.
+Choose a section based on your task. [Getting started](getting-started.md) covers installation and
+running an existing pipeline. The [Pipeline author guide](authoring.md) explains how to build one.
 
 ## Run a pipeline
 
-Start with [Getting started](getting-started.md) to install FlowRs, run a pipeline, and read its
-results. These pages explain run options, exit codes, and diagnostics:
+These pages explain run options, exit codes, and diagnostics:
 
 | Page                        | Use it for                                             |
 | --------------------------- | ------------------------------------------------------ |
