@@ -18,7 +18,7 @@ reference ships in a scaffold as `stdlib/CONTRACT.md`.
 | `FLOWRS_UNIT_KIND` | `step`, `detector`, or `hook` |
 | `THREADS` | Thread allocation for this execution; hooks receive `1` |
 | `FLOWRS_VERBOSITY` | Console verbosity, `0` to `3` |
-| `FLOWRS_ERROR_MAP` | JSON mapping declared and built-in error names to exit codes |
+| `FLOWRS_ERROR_MAP` | JSON mapping declared and reportable built-in error names to exit codes |
 
 Ordinary inherited variables pass through to child processes. FlowRs replaces its own runtime
 values for the current run and unit. Conditional variables such as `TASKID` and the item variables
@@ -124,6 +124,11 @@ Log paths vary by unit.
 Log filenames omit script extensions. Logs capture stdout and stderr, including stdlib debug and
 trace messages that may be hidden from the console. Use `-v` to show debug messages or `-vv` to show
 trace messages there.
+
+These paths show the usual spelling. In admitted names, FlowRs maps characters outside ASCII
+letters, digits, `.`, `_`, and `-` to underscores in log path components. Item IDs are mapped to
+safe item keys before they appear in scattered log paths. Manifest validation rejects declarations
+that collide after the mapping.
 
 Stdout and stderr can interleave, so use one stream when diagnostic order matters. FlowRs writes
 both streams to the unit log and scans at most the first 64 KiB of each stderr line for tags and
