@@ -16,7 +16,7 @@ C++.
 ## Install
 
 Release archives contain a statically linked Linux x86_64 binary, shell completions, the authoring
-skill, and this guide. No Rust toolchain is needed to run a release build.
+skill, and this guide. You do not need a Rust toolchain to install or run the release binary.
 
 ```bash
 curl -LO https://github.com/omegahh/flowrs/releases/latest/download/flowrs-linux-x86_64.tar.gz
@@ -164,7 +164,7 @@ Common options include:
 --keep-tmp                  Retain scratch after handled exit
 ```
 
-After setup, FlowRs stores run records in the work directory. With `-t`, it uses
+Once run setup succeeds, FlowRs stores run records in the work directory. With `-t`, it uses
 `WORK_DIR/TASK_ID/`. A validation refusal before setup can leave no record:
 
 ```text
