@@ -512,19 +512,27 @@ Write each expression with a parameter on the left and a literal on the right. T
 operators are `==`, `!=`, `>`, `<`, `>=`, and `<=`. Strings and booleans support only `==` and `!=`.
 Required and detected parameters may appear in constraints.
 
-FlowRs checks each constraint in every reachable profile during manifest validation. It holds
-declared defaults fixed and lets parameters without defaults range over their allowed values. If no
-assignment can satisfy a constraint, `flowrs check` rejects the manifest with exit code 78 and names
-the conflicting defaults. For example, a required `X` restricted to 1–2 always satisfies `X > 0`.
-If that condition requires `Y < 5`, a default of 10 for `Y` makes the manifest unsatisfiable.
-Changing `-p X=...` cannot make that default valid.
+During manifest validation, FlowRs checks each rule in every reachable profile and for every legal
+selector value. It holds declared defaults fixed and lets parameters without defaults range over
+their allowed values. For example, if `X` is restricted to 1–2, the rule `X > 0` requiring `Y < 5`
+cannot work with a default of 10 for `Y`. A rule that cannot be satisfied fails `flowrs check` with
+exit 78.
 
-FlowRs checks satisfiable constraints again against the complete run assignment. Numeric comparison
-literals follow IEEE semantics for `NaN` and infinity, but parameter values must be finite.
+FlowRs checks whether all rules can be satisfied together when every referenced parameter has a
+boolean or enum domain and there are at most 4,096 combinations. This search allows writable
+parameters to vary and keeps readonly parameters at their effective defaults. It skips open
+domains, including integers and numbers defined by bounds without an enum. A search that finds
+no satisfying assignment fails `flowrs check` with exit 78 and names the conflicting rules.
+Outside this limit, a successful check guarantees only that each rule passed its own check.
 
-If `when` is true and `require` is false, FlowRs exits 64 when either referenced value came from the
-CLI, config, or resume. It exits 78 when both values came from defaults or detection. Other supplied
-parameters do not affect this classification.
+At run time, FlowRs checks all rules against the complete parameter assignment. When `when` is
+true and `require` is false, the diagnostic lists the violations and other applicable rules
+connected through shared parameters. A runtime violation describes the resolved assignment.
+Other legal assignments may still work.
+
+Exit 64 applies when a value referenced by a failed rule came from the CLI, config, or resume.
+Exit 78 applies when the failed rules involve only values from defaults or detection. Numeric
+comparison literals follow IEEE semantics for `NaN` and infinity. Parameter values must be finite.
 
 ### `[groups.<name>]` - parameter grouping
 
