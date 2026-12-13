@@ -420,18 +420,24 @@ require = "MODE == paired"
 message = "High quality requires paired mode"
 ```
 
-Use one comparison per expression. Supported operators are ==, !=, >, <, >=, and <=. The left
-side of `when` and `require` names a parameter; the right side is a literal. Strings and booleans
-support only == and !=. Required and detected parameters may participate. FlowRs checks each
-constraint in every reachable profile and selector value, keeping declared defaults fixed and
-allowing parameters without defaults to take any value in their effective domains. If no assignment
-can satisfy a constraint, `flowrs check` exits 78. Fix the constraint, bounds, or conflicting defaults
-named in the diagnostic; changing -p values cannot make those defaults work. Constraints that can
-be satisfied are checked again against the complete run assignment.
+Use one comparison per expression with a parameter on the left and a literal on the right.
+Use `==`, `!=`, `>`, `<`, `>=`, or `<=`. Strings and booleans support only `==` and `!=`.
+Required and detected parameters may participate.
 
-If `when` holds and `require` fails, exit 64 applies when either referenced value came from CLI,
-config, or resume. Exit 78 applies when both came from defaults or detection. Number constraint
-literals preserve IEEE NaN and infinity comparisons; parameter values must still be finite.
+Run `flowrs check` to validate rules for each reachable profile and legal selector value. FlowRs
+holds declared defaults fixed and checks whether each rule can be satisfied. It also checks
+all rules together when every referenced parameter has a boolean or enum domain with at most
+4,096 combinations in total. The joint search allows writable parameters to vary and keeps
+readonly parameters at their effective defaults. Open domains, including numeric ranges
+without an enum, skip that search. Exit 78 identifies rules that cannot be satisfied. Review
+their domains and defaults.
+
+During a run, FlowRs checks the complete parameter assignment. Use the reported violations and
+related rules to diagnose these values. A failed assignment can have alternatives even when
+several rules are involved. Exit 64 applies when a value referenced by a failed rule came from
+the CLI, config, or resume. Exit 78 applies when the failed rules involve only defaults or
+detection. Number comparison literals preserve IEEE semantics for `NaN` and infinity. Parameter
+values must be finite.
 
 ## Requirements And Groups
 
