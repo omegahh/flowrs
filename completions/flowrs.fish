@@ -30,7 +30,7 @@ complete -c flowrs -n "__fish_flowrs_needs_command" -s h -l help -d 'Print help'
 complete -c flowrs -n "__fish_flowrs_needs_command" -s V -l version -d 'Print version'
 complete -c flowrs -n "__fish_flowrs_needs_command" -f -a "run" -d 'Execute a pipeline'
 complete -c flowrs -n "__fish_flowrs_needs_command" -f -a "create" -d 'Scaffold a new pipeline in a directory of its own'
-complete -c flowrs -n "__fish_flowrs_needs_command" -f -a "compile" -d 'Validate a pipeline and optionally create a plaintext .flowpkg'
+complete -c flowrs -n "__fish_flowrs_needs_command" -f -a "check" -d 'Check a source directory and optionally build a plaintext .flowpkg'
 complete -c flowrs -n "__fish_flowrs_needs_command" -f -a "registry" -d 'Add, remove, and list named pipelines'
 complete -c flowrs -n "__fish_flowrs_needs_command" -f -a "inspect" -d 'Show a pipeline\'s steps, parameters, constraints, errors, and hooks'
 complete -c flowrs -n "__fish_flowrs_needs_command" -f -a "identity" -d 'Create or inspect the customer proof-of-possession identity'
@@ -38,7 +38,7 @@ complete -c flowrs -n "__fish_flowrs_needs_command" -f -a "help" -d 'Print this 
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s i -l input-dir -d 'Input directory' -r -F
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s w -l work-dir -d 'Results and shared cache directory' -r -F
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s t -l task-id -d 'Run ID; outputs under WORK_DIR/ID' -r
-complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s c -l config -d 'Parameters from JSON, TOML, or KEY=VALUE' -r
+complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s c -l config -d 'Flat scalar parameters from a .toml file' -r
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s p -l param -d 'Set a parameter (repeatable; overrides -c)' -r
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s @ -l threads -d 'Thread budget (default: min_threads or CPU count)' -r
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s s -l start-step -d 'Start at STEP, excluding upstream steps' -r
@@ -46,7 +46,7 @@ complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s e -l end-step -d '
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s k -l skip-steps -d 'Skip the listed steps' -r
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -l max-in-flight -d 'Concurrent items per scatter step (within -@)' -r
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -l tmp-dir -d 'Temporary directory (default: OUT_DIR/tmp)' -r -F
-complete -c flowrs -n "__fish_flowrs_using_subcommand run" -l resume -d 'Continue a recorded run using the same -w and -t'
+complete -c flowrs -n "__fish_flowrs_using_subcommand run" -l resume -d 'Continue a run using completed work'
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -l keep-tmp -d 'Keep temporary files after the run'
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s q -l quiet -d 'Suppress all output except errors'
 complete -c flowrs -n "__fish_flowrs_using_subcommand run" -s v -l verbose -d 'Print per-step detail; repeat for more (-vv); -q wins'
@@ -56,12 +56,12 @@ complete -c flowrs -n "__fish_flowrs_using_subcommand create" -l update -d 'Refr
 complete -c flowrs -n "__fish_flowrs_using_subcommand create" -s q -l quiet -d 'Suppress all output except errors'
 complete -c flowrs -n "__fish_flowrs_using_subcommand create" -s v -l verbose -d 'Print per-step detail; repeat for more (-vv); -q wins'
 complete -c flowrs -n "__fish_flowrs_using_subcommand create" -s h -l help -d 'Print help (see more with \'--help\')'
-complete -c flowrs -n "__fish_flowrs_using_subcommand compile" -s o -l output -d 'Bundle the pipeline into this .flowpkg file' -r -F
-complete -c flowrs -n "__fish_flowrs_using_subcommand compile" -l author -d 'Record this author in the package metadata' -r
-complete -c flowrs -n "__fish_flowrs_using_subcommand compile" -l json -d 'Emit the diagnostics envelope as JSON on stdout'
-complete -c flowrs -n "__fish_flowrs_using_subcommand compile" -s q -l quiet -d 'Suppress all output except errors'
-complete -c flowrs -n "__fish_flowrs_using_subcommand compile" -s v -l verbose -d 'Print per-step detail; repeat for more (-vv); -q wins'
-complete -c flowrs -n "__fish_flowrs_using_subcommand compile" -s h -l help -d 'Print help (see more with \'--help\')'
+complete -c flowrs -n "__fish_flowrs_using_subcommand check" -l compile -d 'Build with make clean and make if a Makefile exists, then write a plaintext .flowpkg' -r -F
+complete -c flowrs -n "__fish_flowrs_using_subcommand check" -l author -d 'Record this author in the package metadata' -r
+complete -c flowrs -n "__fish_flowrs_using_subcommand check" -l json -d 'Emit the diagnostics envelope as JSON on stdout'
+complete -c flowrs -n "__fish_flowrs_using_subcommand check" -s q -l quiet -d 'Suppress all output except errors'
+complete -c flowrs -n "__fish_flowrs_using_subcommand check" -s v -l verbose -d 'Print per-step detail; repeat for more (-vv); -q wins'
+complete -c flowrs -n "__fish_flowrs_using_subcommand check" -s h -l help -d 'Print help (see more with \'--help\')'
 complete -c flowrs -n "__fish_flowrs_using_subcommand registry; and not __fish_seen_subcommand_from add remove list help" -s q -l quiet -d 'Suppress all output except errors'
 complete -c flowrs -n "__fish_flowrs_using_subcommand registry; and not __fish_seen_subcommand_from add remove list help" -s v -l verbose -d 'Print per-step detail; repeat for more (-vv); -q wins'
 complete -c flowrs -n "__fish_flowrs_using_subcommand registry; and not __fish_seen_subcommand_from add remove list help" -s h -l help -d 'Print help'
@@ -109,13 +109,13 @@ complete -c flowrs -n "__fish_flowrs_using_subcommand identity; and __fish_seen_
 complete -c flowrs -n "__fish_flowrs_using_subcommand identity; and __fish_seen_subcommand_from help" -f -a "init" -d 'Create a customer Ed25519 identity'
 complete -c flowrs -n "__fish_flowrs_using_subcommand identity; and __fish_seen_subcommand_from help" -f -a "show" -d 'Print the public key for server registration'
 complete -c flowrs -n "__fish_flowrs_using_subcommand identity; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create compile registry inspect identity help" -f -a "run" -d 'Execute a pipeline'
-complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create compile registry inspect identity help" -f -a "create" -d 'Scaffold a new pipeline in a directory of its own'
-complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create compile registry inspect identity help" -f -a "compile" -d 'Validate a pipeline and optionally create a plaintext .flowpkg'
-complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create compile registry inspect identity help" -f -a "registry" -d 'Add, remove, and list named pipelines'
-complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create compile registry inspect identity help" -f -a "inspect" -d 'Show a pipeline\'s steps, parameters, constraints, errors, and hooks'
-complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create compile registry inspect identity help" -f -a "identity" -d 'Create or inspect the customer proof-of-possession identity'
-complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create compile registry inspect identity help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create check registry inspect identity help" -f -a "run" -d 'Execute a pipeline'
+complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create check registry inspect identity help" -f -a "create" -d 'Scaffold a new pipeline in a directory of its own'
+complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create check registry inspect identity help" -f -a "check" -d 'Check a source directory and optionally build a plaintext .flowpkg'
+complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create check registry inspect identity help" -f -a "registry" -d 'Add, remove, and list named pipelines'
+complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create check registry inspect identity help" -f -a "inspect" -d 'Show a pipeline\'s steps, parameters, constraints, errors, and hooks'
+complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create check registry inspect identity help" -f -a "identity" -d 'Create or inspect the customer proof-of-possession identity'
+complete -c flowrs -n "__fish_flowrs_using_subcommand help; and not __fish_seen_subcommand_from run create check registry inspect identity help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c flowrs -n "__fish_flowrs_using_subcommand help; and __fish_seen_subcommand_from registry" -f -a "add" -d 'Register a pipeline under a name for `flowrs run`'
 complete -c flowrs -n "__fish_flowrs_using_subcommand help; and __fish_seen_subcommand_from registry" -f -a "remove" -d 'Remove a pipeline from the registry'
 complete -c flowrs -n "__fish_flowrs_using_subcommand help; and __fish_seen_subcommand_from registry" -f -a "list" -d 'List registered pipelines'
