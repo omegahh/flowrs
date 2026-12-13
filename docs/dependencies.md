@@ -37,58 +37,57 @@ graph. FlowRs refuses cycles and dependencies on unknown steps.
 
 ## Trigger rules
 
-Once a step's upstream work finishes, its `trigger_rule` decides whether it runs. A successful
-cached result counts as success.
+FlowRs evaluates `trigger_rule` once all upstream executions settle. Even `one_success` and
+`one_failed` wait for the last result. A gather counts each item separately. A step with no
+upstream executions is eligible under every rule.
 
 | Rule | Runs when |
 | --- | --- |
-| `all_success` (default) | The upstream steps succeeded |
-| `all_failed` | The upstream steps failed |
-| `all_done` | The upstream steps finished, including failure or skip |
-| `one_success` | At least one upstream step succeeded |
-| `one_failed` | At least one upstream step failed |
-| `none_failed` | No upstream step failed, and skipped steps are allowed |
-| `none_failed_min_one_success` | No upstream step failed and at least one succeeded |
-| `none_skipped` | No upstream step was skipped, and failures are allowed |
+| `all_success` (default) | Every upstream execution succeeded |
+| `all_done` | All upstream executions finished, including failures and skips |
+| `one_success` | At least one upstream execution succeeded |
+| `one_failed` | At least one upstream execution failed |
+| `all_failed` | Every upstream execution failed |
 
-Use `all_done` for a failure-reporting step that inspects `status.json` for failed branches. Trigger
-rules do not bypass cancellation. A step with no upstream steps is allowed to run under every rule.
+Cache hits, results kept by resume, and steps skipped with `-k` count as successes. A step
+skipped because its trigger rule did not match counts as neither a success nor a failure.
+Cancellation prevents pending work from starting under every rule.
 
-### Handling failures
+### Allowing a step to fail
 
-A step using `one_failed` or `all_failed` can handle failures from its direct `depends_on`
-predecessors. The handler must run and finish as `completed` or `failed` to count as an attempt.
-One attempted handler is enough to take responsibility for the upstream failures.
+By default a failed step fails the run, even if a downstream step reports the failure
+successfully. Set `allow_failure = true` on a step whose result is optional. For example,
+a missing preview can be acceptable if the pipeline still delivers the main report.
 
-If the handler completes, it resolves those failures. If it fails, its own failure replaces them
-and another direct handler can handle it. Every failed handler must itself be handled for the run to
-succeed.
+```toml
+[steps.preview]
+exec = "preview.sh"
+label = "Make preview"
+allow_failure = true
 
-For example, A exits 43 and its `one_failed` handler C completes. The run can then succeed. If C
-exits 7, the run fails with 7 unless another direct handler handles C's failure. If `-k` skips C,
-A remains unhandled and the run exits 43. A handler whose trigger rule is not satisfied also leaves
-the failure unhandled. Skipped and cancelled handlers do not count as attempts. FlowRs cannot cache
-failure handlers, so it evaluates them again on resume.
+[steps.explain]
+exec = "explain.sh"
+label = "Explain missing preview"
+depends_on = ["preview"]
+trigger_rule = "one_failed"
+```
 
-Rules such as `all_done` and `none_failed` do not handle failures. An `all_done` summary can finish
-while the run still fails. Only direct `depends_on` edges transfer responsibility. A `gather` entry
-alone does not.
+If `preview` exits 43 and `explain` succeeds, the run succeeds. The preview row still shows
+`failed` and exit 43, and a configured error hook for that code still runs. An `all_success`
+consumer of the preview would be skipped. If `explain` exits 7, the run fails with 7.
+Removing `allow_failure` from `preview` makes its exit 43 decisive in both cases.
 
-For paired scattered steps, a handler applies to the matching item execution. Completing the
-handler for one item does not handle another item's failure. Failure handling also stays within its
-phase. A main-DAG handler cannot handle a teardown failure, and a teardown handler cannot handle a
-main-DAG failure.
-
-`status.json` keeps the original step's failure status and exit code. The console names the failed
-step, its exit code, and the handler that took responsibility. See
-[run outcome and exit code](running.md#run-outcome-and-exit-code) for the final run decision.
+The setting applies to every item of a scattered step and can also be used on teardown steps.
+An allowed failure leaves independent work eligible. A required step's failure can stop new
+main work once that step's items finish and no unfinished step has a non-default trigger.
+See [run outcome and exit code](running.md#run-outcome-and-exit-code).
 
 ## Threads and the budget
 
 Set the run's total budget with `-@`:
 
 ```bash
-flowrs run demo -i input -w work -@ 8
+flowrs run ./demo -i input -w work -@ 8
 ```
 
 Without `-@`, FlowRs uses `pipeline.min_threads` when declared, or the machine's available CPU count
@@ -185,15 +184,20 @@ A gather execution reads `FLOWRS_GATHER_MANIFEST` for the item list:
 }
 ```
 
-The `status_file` path points to the run's `status.json`, which records item outcomes under the
-scattered step. The gather step's trigger rule counts each item as one upstream. `all_success`
-requires every item to succeed, `one_success` requires one or more, `all_failed` requires every
-item to fail, and `all_done` allows any outcome.
+Each `status_file` points to the current run's `status.json`. Look up the producer under
+`steps` and match the item by `id` in its `items` list. The gather's trigger rule counts each item.
+A failed item blocks `all_success`. An `all_done` gather can inspect the failure even if the
+producer wrote no output.
+
+Select every producer named in `gather` whenever you select the gather step. In this example,
+`-e merge` includes `align`, while `-s merge` alone exits 64. If you already prepared all the
+alignments, use `-s align -e merge -k align` in the same task directory. FlowRs treats those
+items as ready and records the user skip for each one.
 
 Limit memory or I/O pressure with an item cap:
 
 ```bash
-flowrs run demo -i input -w work -@ 16 --max-in-flight 6
+flowrs run ./demo -i input -w work -@ 16 --max-in-flight 6
 ```
 
 The cap limits each scattered step separately and works alongside the total thread budget. An auto
@@ -227,12 +231,11 @@ Dependencies and trigger rules order teardown steps within the teardown phase. A
 depend only on other teardown steps. FlowRs refuses `depends_on` or `gather` edges across phases.
 Independent teardown steps can run together, and each completion frees capacity for pending work.
 A failure does not stop independent teardown steps. The default `all_success` rule skips a
-dependent step after failure. `one_failed` and `all_failed` can handle failures within the phase.
-`all_done` runs after a failure but does not handle it.
+dependent step after failure. Use `all_done` to run a dependent after any outcome. Set
+`allow_failure = true` on an optional teardown step to keep its failure from failing the run.
 
-Unhandled failures in regular steps take precedence over teardown failures. If no regular step has
-unhandled failures, the first unhandled teardown failure in step-name order determines the exit
-code. Handled failures remain in `status.json`.
+A failed required regular step takes precedence over teardown failures. Otherwise, the first
+failed required teardown step in step-name order determines the exit code.
 
 | Work | Where to put it |
 | --- | --- |
