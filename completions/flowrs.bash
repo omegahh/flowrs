@@ -16,8 +16,8 @@ _flowrs() {
             ",$1")
                 cmd="flowrs"
                 ;;
-            flowrs,compile)
-                cmd="flowrs__subcmd__compile"
+            flowrs,check)
+                cmd="flowrs__subcmd__check"
                 ;;
             flowrs,create)
                 cmd="flowrs__subcmd__create"
@@ -37,8 +37,8 @@ _flowrs() {
             flowrs,run)
                 cmd="flowrs__subcmd__run"
                 ;;
-            flowrs__subcmd__help,compile)
-                cmd="flowrs__subcmd__help__subcmd__compile"
+            flowrs__subcmd__help,check)
+                cmd="flowrs__subcmd__help__subcmd__check"
                 ;;
             flowrs__subcmd__help,create)
                 cmd="flowrs__subcmd__help__subcmd__create"
@@ -122,7 +122,7 @@ _flowrs() {
 
     case "${cmd}" in
         flowrs)
-            opts="-q -v -h -V --quiet --verbose --help --version run create compile registry inspect identity help"
+            opts="-q -v -h -V --quiet --verbose --help --version run create check registry inspect identity help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -135,18 +135,14 @@ _flowrs() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        flowrs__subcmd__compile)
-            opts="-o -q -v -h --output --author --json --quiet --verbose --help"
+        flowrs__subcmd__check)
+            opts="-q -v -h --compile --author --json --quiet --verbose --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --output)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                -o)
+                --compile)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -184,7 +180,7 @@ _flowrs() {
             return 0
             ;;
         flowrs__subcmd__help)
-            opts="run create compile registry inspect identity help"
+            opts="run create check registry inspect identity help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -197,7 +193,7 @@ _flowrs() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        flowrs__subcmd__help__subcmd__compile)
+        flowrs__subcmd__help__subcmd__check)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
