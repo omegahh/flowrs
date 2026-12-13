@@ -1,22 +1,27 @@
-# FlowRs
+# **FlowRs** - A workflow engine for reproducible computational pipelines
+
+---
+
+<p align="center">
+  <img src="logo.png" alt="FlowRs logo" width="800">
+</p>
 
 [![FlowRs version](https://img.shields.io/github/v/release/omegahh/flowrs?color=58bd9f&style=popout)](https://github.com/omegahh/flowrs/releases/latest)
 [![Skills included](https://img.shields.io/badge/skills-included-8b5cf6?style=popout)](https://github.com/omegahh/flowrs/tree/main/skills/flowrs-author)
 [![Agent friendly](https://img.shields.io/badge/agents-friendly-3b82f6?style=popout)](https://github.com/omegahh/flowrs/blob/main/docs/exit-codes.md#machine-readable-diagnostics)
 [![HPC shared filesystems](https://img.shields.io/badge/HPC-shared%20filesystems-0891b2?style=popout)](https://github.com/omegahh/flowrs/blob/main/docs/running.md#filesystem-requirement)
 
-**A workflow engine for reproducible computational pipelines.**
-
 FlowRs runs pipelines described by a TOML manifest and scripts. It schedules independent steps in
-parallel within one thread budget, resolves parameters, and records results for you and your
-automation. It can also run steps across data collections (scatter/gather), reuse cached results,
-resume interrupted runs, and run lifecycle hooks. Scaffolds include helpers for Bash, Python, R, and
-C++.
+parallel within one thread budget, determines parameter values, and records results for you and
+your automation. It can also run a step for each item in a collection and gather the results
+(scatter/gather), reuse cached results, resume a prior run, and run hook scripts at selected points.
+The starter files include helpers for Bash, Python, R, and C++.
 
 ## Install
 
-Release archives contain a statically linked Linux x86_64 binary, shell completions, the authoring
-skill, and this guide. You do not need a Rust toolchain to install or run the release binary.
+Release archives contain a statically linked Linux x86_64 binary, shell completions, an AI-agent
+skill for creating and running FlowRs pipelines, and this guide. You do not need a Rust toolchain to
+install or run the release binary.
 
 ```bash
 curl -LO https://github.com/omegahh/flowrs/releases/latest/download/flowrs-linux-x86_64.tar.gz
@@ -54,18 +59,18 @@ cp completions/flowrs.fish ~/.config/fish/completions/
 
 ## Quick start
 
-Create a scaffold, validate it, and run it over an input directory:
+Create a starter pipeline, validate it, and run it over an input directory:
 
 ```bash
 flowrs create hello
-flowrs compile ./hello --json
+flowrs check ./hello --json
 mkdir -p input work
 flowrs run ./hello -i ./input -w ./work -t first
 ```
 
-The scaffold contains a `manifest.toml`, step scripts, optional hook and detector directories, a
-standard library, and a working example. `flowrs inspect` shows the steps, their dependencies, and
-parameter definitions without running them:
+The starter pipeline contains a `manifest.toml`, step scripts, optional hook and detector
+directories, a standard library, and a working example. `flowrs inspect` shows the steps, their
+dependencies, and parameter definitions without running them:
 
 ```bash
 flowrs inspect ./hello
@@ -75,7 +80,7 @@ flowrs inspect ./hello --json
 
 ## Define a pipeline
 
-A pipeline is a directory whose manifest names ordinary executable scripts:
+A pipeline is a directory containing a manifest and the executable scripts it declares:
 
 ```text
 hello/
@@ -114,32 +119,38 @@ log_info "Writing greeting"
 printf '%s\n' "$(get_config message)" > "${OUT_DIR}/hello.txt"
 ```
 
-Steps can depend on other steps with `depends_on`. FlowRs runs ready steps in parallel within one
-thread budget. Parameters can come from manifest defaults, profiles, detectors, a config file, or
-repeated `-p KEY=VALUE` overrides. See the [manifest reference](https://github.com/omegahh/flowrs/blob/main/docs/manifest-reference.md)
-for fields, validation rules, collections, hooks, and constraints.
+Steps can depend on other steps with `depends_on`. FlowRs runs independent steps in parallel while
+respecting dependencies and one shared thread budget. Parameters can come from manifest defaults,
+profiles, detectors, a config file, or repeated `-p KEY=VALUE` overrides. See the
+[manifest reference](https://github.com/omegahh/flowrs/blob/main/docs/manifest-reference.md) for
+fields, validation rules, collections, hooks, and constraints.
 
 ## Validate and share
 
-Validate a pipeline before running it:
+Use `check` on a source directory to validate the manifest, graph, parameter declarations, and
+declared step, detector, and hook files. The check runs no pipeline or build code and writes no
+files.
 
 ```bash
-flowrs compile ./hello
+flowrs check ./hello
 ```
 
-Use `--json` when a tool needs a stable diagnostics envelope:
+Add `--json` for machine-readable diagnostics. Review warnings even when the command succeeds.
+A missing direct program counts as buildable if the directory contains a `Makefile`.
 
 ```bash
-flowrs compile ./hello --json
+flowrs check ./hello --json
 ```
 
-Share a validated source directory or bundle it as a plaintext `.flowpkg` with
-`flowrs compile ./hello -o hello.flowpkg`. Run either form with the same command. See the
+Share the source directory or bundle it as a plaintext `.flowpkg` with
+`flowrs check ./hello --compile hello.flowpkg`. This mode runs `make clean` and `make` if a
+`Makefile` exists, then checks the built files before writing the package. See the
 [distribution guide](https://github.com/omegahh/flowrs/blob/main/docs/distributing.md) for sharing
 a source tree or package.
 
-FlowRs calls a pipeline directory `plaintext` and a plaintext `.flowpkg` `packaged`.
-Publisher-authorized releases are `protected`. These names appear in registry listings and run output.
+A source directory is labeled `plaintext`, a plain `.flowpkg` is `packaged`, and a release package
+that needs access configured by its publisher is `protected`. FlowRs uses these labels in registry
+listings and run output.
 
 ## Run and inspect results
 
@@ -154,23 +165,28 @@ Common options include:
 
 ```text
 -p, --param KEY=VALUE       Override one parameter (repeatable)
--c, --config FILE           Read JSON, TOML, or KEY=VALUE parameters
+-c, --config FILE           Read flat scalar parameters from a .toml file
 -@, --threads N             Set the run's total thread budget
 --max-in-flight N           Limit concurrent items within each scattered step
--s, --start-step STEP       Start at a step, skipping its predecessors
--e, --end-step STEP         Stop at a step, skipping its successors
--k, --skip-steps STEP ...   Skip named steps
---resume                    Continue a prior run
---keep-tmp                  Retain scratch after handled exit
+-s, --start-step STEP       Run the selected step and steps that depend on it
+-e, --end-step STEP         Run the selected step and its dependencies
+-k, --skip-steps STEP ...   Treat named steps as already prepared
+--resume                    Continue work or run newly added downstream steps
+--keep-tmp                  Keep scratch files after the run
 ```
 
-Once run setup succeeds, FlowRs stores run records in the work directory. With `-t`, it uses
-`WORK_DIR/TASK_ID/`. A validation refusal before setup can leave no record:
+FlowRs stores run records in the work directory once the run starts. With `-t TASK_ID`, the run
+directory is `WORK_DIR/TASK_ID/`. Give runs without `-t` a dedicated work directory, since their
+outputs can replace other task directories in a shared work root. Keep work and scratch directories
+separate from inputs, and confirm that a prior run has exited before resuming it.
+
+If FlowRs rejects the command or pipeline before the run starts, it may not create `status.json`.
+During a run, the task directory can contain these entries.
 
 ```text
 status.json    # run identity, resolved parameters, and step results
 logs/          # logs for steps, detectors, hooks, and scattered items
-tmp/           # scratch base; use --keep-tmp to retain scratch
+tmp/           # temporary files, retained when --keep-tmp is used
 ```
 
 Use `status.json` for automation. It records the schema version, resolved parameters, run status,
@@ -189,24 +205,31 @@ flowrs registry list --json
 flowrs registry remove hello
 ```
 
+With `run` and `inspect`, a registered name takes precedence over a same-named local directory.
+Use `./hello` to select the local directory explicitly. The `.flowpkg` extension is reserved for
+filesystem paths, so choose a registration name without that extension. Adding an existing name
+replaces its registration.
+
 ## Exit codes
 
-The process code is intended for scripts:
+Scripts can inspect the FlowRs exit code to determine how a command ended.
 
-| Code | Meaning |
-| ---: | ------- |
+|   Code | Meaning                                                   |
+| -----: | --------------------------------------------------------- |
 | `1-63` | Pipeline-declared error codes, passed through from a step |
-| `64` | Invalid command or supplied value |
-| `65` | Malformed or corrupt input/package |
-| `70` | Runtime or internal failure |
-| `77` | Access identity is unusable |
-| `78` | Manifest configuration is invalid |
-| `79` | No usable release grant or token |
-| `80` | A protected-release run lost its active server lease |
+|   `64` | The command or one of its supplied values is invalid      |
+|   `65` | Input data or a package is malformed or corrupt           |
+|   `70` | Runtime or process failure, including a FlowRs error       |
+|   `77` | Protected-release access was denied by identity or policy |
+|   `78` | Manifest is invalid                                        |
+|   `79` | No usable access is available for a protected release     |
+|   `80` | Access to a protected release was lost during the run     |
 
-For a run, `status.json` identifies the step and its exit code. See the complete
-[exit-code reference](https://github.com/omegahh/flowrs/blob/main/docs/exit-codes.md) for diagnostics and built-in step errors.
-For access or package-opening failures, send the publisher the exact error and package version.
+When a step fails, `status.json` identifies the step and its exit code when available.
+If the program could not start, read the step's `error` and FlowRs stderr. See the complete
+[exit-code reference](https://github.com/omegahh/flowrs/blob/main/docs/exit-codes.md) for diagnostics
+and built-in step error codes. If FlowRs cannot access or open a package, send the publisher the
+exact error and package version.
 
 ## Guides and references
 
@@ -215,7 +238,7 @@ For access or package-opening failures, send the publisher the exact error and p
 - [Manifest reference](https://github.com/omegahh/flowrs/blob/main/docs/manifest-reference.md) - manifest fields and rules
 - [Runtime contract](https://github.com/omegahh/flowrs/blob/main/docs/runtime-contract.md) - environment variables, paths, and logs
 - [Standard library](https://github.com/omegahh/flowrs/blob/main/docs/stdlib.md) - Bash, Python, R, and C++ helpers
-- [Dependencies and parallelism](https://github.com/omegahh/flowrs/blob/main/docs/dependencies.md) - DAGs, trigger rules, and scatter/gather
+- [Dependencies and parallelism](https://github.com/omegahh/flowrs/blob/main/docs/dependencies.md) - step dependencies, trigger rules, and scatter/gather
 - [Running a pipeline](https://github.com/omegahh/flowrs/blob/main/docs/running.md) - select steps, resume, cache results, and handle signals
 - [Distributing](https://github.com/omegahh/flowrs/blob/main/docs/distributing.md) - share source trees and run supplied packages
 - [Exit codes](https://github.com/omegahh/flowrs/blob/main/docs/exit-codes.md) - stable codes and machine-readable diagnostics
