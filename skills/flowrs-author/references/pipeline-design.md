@@ -12,6 +12,7 @@ one failed. Add a gather step if the runner also needs a combined report.
 examples as you implement the pipeline. Tell a new runner what the pipeline produces, which tools
 or versions it needs, how to invoke it, and where to find and interpret the outputs. When sharing a
 `.flowpkg`, supply the README alongside it so its data preparation instructions reach the runner.
+Write command examples using the package path and input/work paths the runner will receive.
 
 Give `README.md` a literal `## Inputs` heading. With `[pipeline.input]` declared, `flowrs check` warns
 when the heading is missing. It checks only the heading. Use a directory layout or example row to
@@ -146,6 +147,8 @@ testing cache reuse. A path parameter identifies a location, and a file can chan
 
 - The README describes the same inputs, parameters, outputs, and failure behavior implemented by
   the manifest and scripts.
+- For numeric results, document units, rounding, and zero-denominator behavior. Validate calculated
+  values before writing them, since finite inputs can overflow intermediate arithmetic.
 - Every persistent output has a clear producer and a stable path. Temporary files use the scratch
   roots, and downstream steps leave upstream outputs intact.
 - Input tracking and each cached step's `cache_key` cover all inputs and parameters that can
