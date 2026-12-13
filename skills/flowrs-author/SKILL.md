@@ -1,6 +1,6 @@
 ---
 name: flowrs-author
-description: "Design, write, review, run, and debug FlowRs pipelines. Use for a FlowRs manifest.toml, pipeline README, step, detector, hook, .flowpkg, run record, or diagnostic. Excludes FlowRs engine development and flowrsd administration."
+description: "Create, edit, check, inspect, package, run, and troubleshoot FlowRs pipelines and publisher-provided .flowpkg files."
 ---
 
 # FlowRs pipeline authoring and running
@@ -16,7 +16,8 @@ its results. Keep these contracts consistent.
 1. Identify the requested outcome, the pipeline source, the input location, and any expected output
    or failure behavior. Follow domain rules already present in the pipeline or supplied by the user.
 2. For an existing pipeline, read `README.md`, `manifest.toml`, and every script or helper on the
-   affected path. Check the source with `flowrs inspect PIPELINE` when useful. For a new pipeline,
+   affected path. Use `flowrs inspect PIPELINE` for a first look. Pass an explicit path such as
+   `./demo` when you mean the local source tree. For a new pipeline,
    create a scaffold with `flowrs create NAME` and replace its examples with the real contract.
 3. Read the relevant reference before editing. Use the manifest contract for fields and graph rules,
    the stdlib reference for unit behavior, and the run, status, and troubleshooting references when
@@ -41,14 +42,18 @@ its results. Keep these contracts consistent.
   and descriptions. Set a default when it is valid across the intended inputs. Use a detector for a
   value that can be reliably discovered from those inputs. Leave a value required when the runner
   must choose it. Read FlowRs paths and `THREADS` from the unit environment. Parameter names are
-  checked case-insensitively against reserved engine, system, and language names. See
+  checked case-insensitively against FlowRs, operating-system, and language variable names. See
   [parameter names](references/manifest.md#parameter-names).
 - **Make results reproducible.** Write persistent scalar outputs below `${OUT_DIR}` and item outputs
   below `${ITEM_OUT}`. Use `${TMP_DIR}` or `${ITEM_TMP}` for scratch. Give each step ownership of
-  distinct result paths and do not overwrite an upstream result. For cacheable work, account for all
-  mutable inputs, parameters, and execution influences. Include writable parameters in `cache_key`
-  when they affect the result. Leave work uncached when a relevant influence cannot be tracked or
-  controlled. See [cache behavior](references/running.md#cache).
+  distinct result paths. Treat upstream outputs as read-only. Cached regular files can be shared
+  across runs, so copy a file to a separate path before editing it. FlowRs removes declared output
+  paths before every execution attempt, including retries. It recursively removes declared output
+  directories, so declare only paths the step owns. Account for every input and execution influence.
+  List every parameter that affects a cached result in that step's `cache_key`. Leave work uncached
+  when a relevant influence cannot be tracked or controlled.
+  See [output behavior](references/running.md#step-outputs) and
+  [cache behavior](references/running.md#cache).
 - **Make failures explain themselves.** Validate external data at the step that consumes it. Report
   expected domain failures with declared error codes and actionable messages. Use a nonzero exit for
   failures. Hooks are for side effects such as notifications. Use a step when work must produce an
@@ -56,17 +61,25 @@ its results. Keep these contracts consistent.
 
 ## Verify an authored pipeline
 
-1. Run `flowrs compile PIPELINE_DIR --json`. Read each diagnostic's `code` and `field`, then fix
-   the declaration or file it identifies. Review human warnings on stderr. Compile validates the
-   manifest and graph, builds a Makefile project when present, and verifies declared executable
-   paths. Validate real input data with inspection and a fixture run.
-2. Run `flowrs inspect PIPELINE_DIR -i INPUT_DIR` on a representative fixture. Compare tracked
-   files with the README and the files scripts actually read. Run
-   `flowrs inspect PIPELINE_DIR --check-environment` for declared tools and libraries.
-3. Run the fixture using a fresh work directory outside the input tree. Compare output contents
-   with the expected result and check exit status and declared-output existence. Exercise meaningful
+1. Begin with `flowrs inspect ./demo` to read the manifest without starting any pipeline units.
+   Run `flowrs check ./demo --json` for read-only validation of declarations and program files.
+   Fix the declaration or file identified by each diagnostic's `code` and `field`. Review
+   `warnings` and stderr too. A `buildable_program` warning means a missing program needs to be
+   built before a source run. To package a trusted tree, use
+   `flowrs check ./demo --compile demo.flowpkg`. This runs `make clean` and `make` if a Makefile
+   is present, checks the resulting files, and writes the package.
+2. Run `flowrs inspect ./demo -i input` to review fingerprint coverage. Check the match counts
+   against the README and the files scripts read. This command does not validate collection
+   rows or their data files. Run `flowrs inspect ./demo --check-environment` for declared
+   requirements. Its Python and R probes can execute package initialization and use the host's
+   interpreter and search paths. A real run also uses paths supplied by the pipeline.
+3. Run the fixture using a fresh work directory outside the input tree. Check actual program
+   launch, output contents, exit status, and declared-output existence. Exercise meaningful
    invalid-input behavior. For scatter, cache, retry, or gather changes, verify the item-level
    outcomes and reuse behavior they promise. See [worked verification](references/pipeline-design.md#try-the-contract).
+4. Before registering or sharing a package, repeat the fixture run against the `.flowpkg`
+   from outside the source tree with a fresh work directory. Compare the outputs with the
+   expected results to catch missing runtime assets. See [packaging and registry](references/running.md#packaging-and-registry).
 
 ## Run and explain a pipeline
 
@@ -79,7 +92,7 @@ command has no `--json` option. Follow [Running FlowRs](references/running.md) a
 diagnostics, status records, exit codes, and logs.
 
 For a protected-package access refusal, preserve the exact error, package version, exit code, and
-correlation ID when present, then send them to the publisher or server operator. Do not modify the
+correlation ID when present, then send them to the publisher or its support contact. Do not modify the
 artifact or invent access credentials.
 
 | When you need to… | Read |
@@ -87,7 +100,7 @@ artifact or invent access credentials.
 | Design a reusable pipeline, write its README, or test what it promises | [Designing a pipeline](references/pipeline-design.md) |
 | Edit manifest fields, parameters, output paths, dependencies, or collections | [Manifest contract](references/manifest.md) and [field schema](assets/manifest-v1.json) |
 | Implement a step, detector, or hook in Bash, Python, R, or C++ | [Script environment and stdlib](references/stdlib.md) |
-| Create, update, compile, inspect, package, register, run, slice, or resume | [Running FlowRs](references/running.md) |
+| Create, update, check, inspect, package, register, run, slice, or resume | [Running FlowRs](references/running.md) |
 | Diagnose a failed command or run and identify its cause | [Troubleshooting and failure diagnosis](references/troubleshooting.md) |
 | Interpret stable diagnostic and process codes | [Exit codes and diagnostics](references/exit-codes.md) |
 | Read run, step, scatter, detector, and hook records | [Reading status.json](references/status-json.md) |
