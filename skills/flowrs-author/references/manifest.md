@@ -1,7 +1,7 @@
 # Manifest Contract
 
 Use the bundled schema for field names, required fields, and TOML value shapes. Run
-`flowrs compile PIPELINE_DIR --json` to check names, paths, graph edges, and parameter rules
+`flowrs check PIPELINE_DIR --json` to check names, paths, graph edges, and parameter rules
 together. [Manifest schema](../assets/manifest-v1.json)
 
 | Authoring decision | Sections |
@@ -25,7 +25,6 @@ name = "rnaseq"
 version = "1.2.0"
 description = "RNA-seq quantification"
 author = "Team"
-license = "internal"
 min_threads = 4
 detector_timeout = 60
 ```
@@ -75,8 +74,9 @@ timeout = 3600
 retries = 2
 retry_delay = 30
 trigger_rule = "all_success"
+allow_failure = false
 outputs = ["${OUT_DIR}/aligned.bam"]
-cache = false
+cache = true
 cache_key = ["reference"]
 teardown = false
 ```
@@ -92,41 +92,62 @@ teardown = false
   fixed threads value.
 - Set `timeout` in positive whole seconds. `retry_delay` accepts zero or more seconds and
   `retries` accepts 0 through 10. Step values override `[defaults]`.
-- A one_failed or all_failed step takes responsibility for its direct depends_on failures
-  when it completes or fails. A teardown one_failed or all_failed step can handle direct teardown
-  dependencies in the same way. The phases cannot handle each other's failures. A failed handler
-  contributes its own failure; it needs handling too. Skipped, cached, and cancelled handlers do
-  not count. Other trigger rules and gather-only edges never handle failures. Keep failed step
-  records when the top-level run completes.
-- trigger_rule defaults to all_success. Accepted values are all_success, all_failed, all_done,
-  one_success, one_failed, none_failed, none_failed_min_one_success, and none_skipped.
+- Choose `trigger_rule` for the conditions under which a step can run. Set `allow_failure = true`
+  on the step itself when its failure is acceptable. See [Trigger rules and optional work](#trigger-rules-and-optional-work).
 - outputs is optional unless cache = true, when at least one output is required. Scalar outputs
   must be below ${OUT_DIR}; scattered outputs must be below ${ITEM_OUT}. Temporary paths under
   ${TMP_DIR} or ${ITEM_TMP} cannot be declared outputs; the output root itself is not an output.
-  ${INPUT_DIR} is forbidden, and a scalar step has no ${ITEM_OUT}.
+  `${INPUT_DIR}` is forbidden, and a scalar step has no `${ITEM_OUT}`.
   Distinct scalar steps cannot declare overlapping paths under ${OUT_DIR}; scattered steps over the
   same collection cannot overlap under ${ITEM_OUT}. One uncached step may declare overlapping paths
-  of its own. A cached step cannot declare overlapping outputs because cache transport processes
+  of its own. A cached step cannot declare overlapping outputs because cache storage processes
   each declared path independently.
   Use a literal suffix below the root variable, free of additional variables and `.` or `..`
   components. FlowRs reserves `status.json`, `.flowrs-run`, `.flowrs-cache`, `logs`, `tmp`,
   `items`, `collections`, and `gather` as the first component below `${OUT_DIR}`.
-  A declared output missing after exit 0 changes the step result to exit 120.
-- teardown = true runs the step in a post-DAG phase after every main execution settles, whether
-  the main phase succeeds or fails. Dependencies and trigger rules apply within the post-DAG phase.
-  Cross-phase dependency edges are refused. Teardown is not allowed with cache or scatter and does
+  Before each execution attempt, FlowRs removes every declared output path. It removes a declared
+  directory recursively, including its contents. This clears prior results at those paths when a
+  step runs again, and each retry clears partial results from the preceding attempt. Paths outside
+  the declarations remain unless they are inside a declared directory. A final failed attempt can
+  leave partial files at declared paths. A declared output missing after exit 0 changes the step
+  result to exit 120.
+- teardown = true runs the step after every non-teardown step execution settles, whether those steps
+  succeed or fail. Dependencies and trigger rules apply among teardown steps. Dependencies cannot
+  connect teardown and non-teardown steps. Teardown is not allowed with cache or scatter and does
   not start after cancellation or a setup failure.
-- gather is a list of scattered step names. It waits for the named scattered batches and provides
-  FLOWRS_GATHER_MANIFEST. Dependency edges cannot cross the main/post-DAG boundary. Do not repeat
-  a gathered step in depends_on or combine gather with scatter.
+- gather lists scattered step names, each once. It waits for the named scattered batches and provides
+  FLOWRS_GATHER_MANIFEST. Keep the gather and its producers in the main DAG and select every
+  producer when selecting the gather. Do not repeat a gathered step in depends_on or combine
+  gather with scatter.
 - scatter is a collection name or { collection = "NAME" }. It runs once per collection item.
 - Enable `cache = true` for reusable results on an `all_success` step. A hit restores the
   declared outputs and skips the executable, including any side effects it would have performed.
-  List each result-affecting parameter in the `cache_key` of the step that reads it, including an
-  uncached producer feeding a cached consumer. Downstream identities incorporate upstream keys.
-  Cached steps accept only mutable parameter names as keys. A path parameter keys the path
-  string. For reference data outside `-i` whose contents may change in place, track a supplied
-  dataset version alongside the path, or leave affected computations uncached.
+  List each result-affecting parameter in the `cache_key` of every cached step whose outputs it
+  affects. When an uncached producer feeds a cached consumer, declare relevant parameters on the
+  cached consumer. Cache keys accept any declared parameter and use its resolved value. A path
+  parameter contributes its path string. For reference data outside `-i` whose
+  contents may change in place, track a supplied dataset version alongside the path, or leave
+  affected computations uncached.
+
+### Trigger rules and optional work
+
+A step waits for all upstream executions to settle. A gather counts each item individually. Roots
+can run under every rule. A cache hit, a resume skip, and a `-k` skip each count as success. A
+step filtered out by its own trigger counts as neither success nor failure.
+
+| `trigger_rule` | Condition |
+| --- | --- |
+| `all_success` (default) | Every upstream execution succeeded |
+| `all_done` | Every upstream execution finished, including failures and skips |
+| `one_success` | At least one upstream execution succeeded |
+| `one_failed` | At least one upstream execution failed |
+| `all_failed` | Every upstream execution failed |
+
+`allow_failure` defaults to false. A required step's failure fails the run even if a
+`one_failed` report succeeds. Set `allow_failure = true` on an optional step, including a
+teardown step or a step with scattered items. Each failed execution still counts as a failure
+for dependents, can trigger `on_error`, and keeps its failed row. Independent work can continue.
+Check failed rows before reading any partial outputs. Cancellation still stops the run.
 
 ## Defaults
 
@@ -184,8 +205,9 @@ detector = "detect_quality.sh"
 - detector names one file under bin/. A detector and readonly cannot be combined. A detector
   inside a profile override is invalid.
 
-Reject duplicate config names, including case variants and exact duplicate JSON keys. Repeated -p
-assignments use the last value; -p wins over config. Preserve CLI string whitespace. NUL is invalid
+Supply a flat `.toml` file with `-c`. Put each string, integer, finite number, or boolean directly
+at the top level. Omit `[params]`, arrays, and nested tables. Use each name once, including
+case variants. Repeated `-p` assignments use the last value and override the file. Preserve CLI string whitespace. NUL is invalid
 in any parameter string. Check unknown names, readonly assignments, types, and decidable bounds
 before detectors run, including parameters with profile overrides.
 
@@ -213,7 +235,7 @@ them in uppercase, and reserves the following names and prefixes.
   `NUMEXPR_NUM_THREADS`, `NUMEXPR_MAX_THREADS`, `RAYON_NUM_THREADS`, `POLARS_MAX_THREADS`,
   `OMP_DYNAMIC`, `MKL_DYNAMIC`, `FLOWRS_COLLECTION`, `FLOWRS_ITEM_ID`, `FLOWRS_ITEM_INDEX`,
   `FLOWRS_ITEM_FILE`, `ITEM_OUT`, `ITEM_TMP`, `FLOWRS_GATHER_MANIFEST`, `PYTHONPATH`,
-  `R_LIBS_USER`, `R_PROFILE_USER`, `BASH_ENV`, `EXIT_CODE`, `FAILED_STEP`, `ERROR_CODE`,
+  `R_LIBS_USER`, `R_PROFILE_USER`, `BASH_ENV`, `FLOWRS_STDLIB_VERSION`, `EXIT_CODE`, `FAILED_STEP`, `ERROR_CODE`,
   `CANCELLED`, and `CANCELLED_BY`.
 - Host and language variables: `PATH`, `HOME`, `USER`, `SHELL`, `PWD`, `OLDPWD`, `TMPDIR`, `LANG`,
   `TZ`, `TERM`, `HOSTNAME`, `PYTHONHOME`, `R_LIBS`, `R_HOME`, `LD_LIBRARY_PATH`,
@@ -223,15 +245,19 @@ them in uppercase, and reserves the following names and prefixes.
 Only values supplied by `-p`, `-c`, resume data, detectors, or manifest defaults enter parameter
 resolution. FlowRs exports the resolved values to unit processes.
 
-Resolve values in this order, highest first:
+For writable parameters, use the first available source in this order.
 
 ```text
-readonly gate > -p > config > compatible resume > detected > profile default > base default > unset
+-p > -c > saved value on --resume > detector > profile default > base default > unset
 ```
 
-On resume, recorded values sit below explicit overrides and above detection. Readonly parameters
-refuse explicit overrides and resolve from the current manifest's defaults, ignoring the recorded
-value. A readonly parameter cannot have a detector. A value at unset makes the run fail with exit 64.
+On `--resume`, check saved values for still-declared writable parameters against the current
+type and selected profile. Values originally supplied by detectors or defaults also carry over.
+Replace an invalid saved value with `-p` or `-c`. Otherwise FlowRs exits 64 without falling back
+to a detector or default. Readonly parameters reject explicit overrides, ignore saved values,
+and use current manifest defaults, including profile overrides. They cannot have detectors.
+
+An unset parameter makes the run fail with exit 64.
 Missing parameters independent of detection and profile selection are reported together before
 detection; remaining missing values are checked after detection and profile selection.
 
@@ -250,15 +276,21 @@ detection for those parameters; the script may still run for other parameters sh
 FlowRs trims whitespace around each reported value before type conversion and preserves whitespace
 inside it. Report one-line values.
 
-An omitted answer warns and uses the base default if one exists; otherwise resolution fails.
-Nonzero exits, timeouts, duplicate answers, and invalid values fail even when a default exists.
-Answers for parameters not naming the script warn and are ignored. See the
+An omitted answer warns and uses the base default if one exists. Without a default, resolution fails.
+Nonzero exits, timeouts, and duplicate or invalid answers for requested parameters fail even when
+a default exists. FlowRs ignores answers for supplied or resumed parameters. Malformed reports
+and answers for parameters not naming the script warn and are ignored. See the
 [reporting helpers](stdlib.md) and [detector records](status-json.md).
 
 ### Profiles
 
 When profiles are needed, put them on at most one parameter. Give string and numeric selectors an
 enum; a boolean selector already has the closed domain true and false.
+
+Avoid the reserved parameter field names `default`, `description`, `detector`, `enum`, `exclusive_max`,
+`exclusive_min`, `group`, `increment`, `max`, `min`, `profiles`, `readonly`, and `type` when naming
+profiles. Matching is case-sensitive. For `reserved_profile_name`, rename the profile in the
+selector and all override tables. Keep the selector values unchanged.
 
 ```toml
 [params.read_type]
@@ -280,6 +312,16 @@ default = 35
 default = 75
 ```
 
+If the prior run used `read_type=single` and saved `min_len=35`, changing only the selector
+to `paired` on resume keeps `35`. Adding `min = 50` to the paired profile would make that
+resume exit 64. To apply `75` to unfinished or new work, pass both values.
+
+```bash
+flowrs run ./demo -i input -w work --resume -p read_type=paired -p min_len=75
+```
+
+Start a [fresh run](running.md#resume) if the change should also affect completed work.
+
 Profile member values must partition the whole domain exactly once. Arrays list individual values,
 including for numeric selectors: [100, 150] means those two values, not an interval. A profile
 override may set only default, min, max, exclusive_min, exclusive_max, and increment.
@@ -298,19 +340,17 @@ exit_code = 20
 category = "input"
 message = "No input data found"
 retryable = false
-max_retries = 0
-help_url = "https://example.invalid/no-input"
 ```
 
-- code is non-empty and uses only A-Z, 0-9, and underscore; it must be unique and cannot be an
-  engine built-in name.
+- code is non-empty and uses only A-Z, 0-9, and underscore; it must be unique and cannot be a
+  FlowRs built-in error name.
 - exit_code must be unique and in 1..=63.
 - category is a free-form label.
 - message is static text; do not add runtime placeholders.
-- retryable defaults to false and stops retries for this declared error. When true, max_retries
-  overrides the step retry count for this code, counting all retries already used by the step.
-  Changing exit codes does not reset the count. Timeouts, signal exits, and missing declared
-  outputs are not retried.
+- For a declared error, `retryable` defaults to false. Set it to true to use the step’s `retries`
+  budget. Reportable built-ins and undeclared process exits also use this budget. Changing exit
+  codes does not reset the count. Timeouts (124), signal exits (129–192), and missing declared
+  outputs after exit 0 stop immediately. A direct process exit 120 uses the retry budget.
 - help_url is optional.
 
 Report an error from a script by its code, not its number. A matching on_error.CODE hook may
@@ -323,24 +363,26 @@ react to it.
 on_start = ["announce.sh"]
 on_success = ["publish.sh"]
 on_failure = ["notify.sh"]
-on_error.NO_INPUT_DATA = ["repair-input.sh"]
+on_error.NO_INPUT_DATA = ["notify-missing-input.sh"]
 ```
 
-Use bare filenames resolved under hooks/. Accepted keys are on_start, on_success, on_failure,
-and on_error.CODE. Hooks are lifecycle scripts for side effects such as notifications, audit
-records, metrics, or external cleanup. They do not participate in the DAG, slices, or thread budget,
-and a hook failure does not fail the run. The hook owns its operation and should exit nonzero when
-it fails. FlowRs launches the hook, captures its output, records exit 0 as completed and a nonzero
-exit as failed, and reports a warning. A wrapper that catches an internal error and returns 0 is
-recorded as completed. Use a regular or teardown step when the work must produce pipeline inputs or
-its failure must fail the run. Cancellation does not trigger a new on_error hook.
+Use bare filenames resolved under `hooks/`. Accepted keys are `on_start`, `on_success`,
+`on_failure`, and `on_error.CODE`. Hooks run side effects such as notifications, audit records,
+metrics, or external cleanup. They do not participate in step dependencies, slices, or the thread
+budget, and a hook failure does not fail the run. The hook should exit nonzero when its operation
+fails. FlowRs captures its output, records exit 0 as completed and a nonzero exit as failed, and
+reports a warning. A hook that catches a failure and returns 0 is recorded as completed. Use a
+regular or teardown step when the work must produce pipeline inputs or its failure must fail the run.
+Cancellation does not start a new `on_error` hook.
 
-Each on_error.CODE list runs once on that code's first occurrence per invocation, including a
-resumed invocation. Its scripts run in list order, and error batches run one at a time outside the
-step budget. Repeated failures do not retry a batch, even when a hook fails, times out, is missing,
-or cannot launch. Distinct codes get separate batches; status.json still records every failed item.
-The run waits for admitted batches, including those queued before cancellation. Each script gets
-its five-minute timeout when it starts.
+Each `on_error.CODE` list runs once on that code's first occurrence per invocation, including a
+resumed invocation. A step that fails to launch has no resolved code and triggers no error hook.
+For a resolved step failure, the hook is queued after retries finish. Use it to report the
+terminal failure. Its scripts run in list order, and lists run one at a time outside the step
+budget. Repeated failures do not rerun a list, even when a hook fails, times out, is missing, or
+cannot launch. Each error code has its own list, and `status.json` still records every failed item.
+FlowRs finishes hook lists already queued when cancellation starts. Each script gets a five-minute
+timeout when it starts.
 
 ## Collections
 
@@ -359,13 +401,15 @@ JSON needs an array of objects with unique keys at every nesting level. Supply a
 Give the collection a valid single path component. Use the item id as data and `ITEM_OUT` as the
 item's filesystem location.
 
-Use an absolute source or a path relative to INPUT_DIR. Only a leading `${INPUT_DIR}` expands;
+Use an absolute source or a path relative to `INPUT_DIR`. Only a leading `${INPUT_DIR}` expands;
 other variables are refused during manifest validation.
 
-Scatter a step with scatter = "samples". Item executions receive ITEM_OUT, ITEM_TMP, item index,
-id, and a metadata file. ITEM_OUT is shared by steps over an item; ITEM_TMP is unique to each
-step-item execution and is removed with TMP_DIR. Launch order is collection-file order. A gather step names scattered steps in
-gather = ["align"] and waits for the named scattered batches.
+Scatter a step with `scatter = "samples"`. Item executions receive `ITEM_OUT`, `ITEM_TMP`, the item
+index and id, and a metadata file. Steps over the same item share `ITEM_OUT`. Each step-item
+execution has its own `ITEM_TMP`, which is removed with `TMP_DIR`. Items launch in collection-file
+order. A gather step names scattered steps in `gather = ["align"]` and waits for those batches.
+An item failure does not stop other items from running. Unless the run is cancelled, item executions
+report their own outcomes.
 
 ## Constraints
 
@@ -378,10 +422,10 @@ message = "High quality requires paired mode"
 
 Use one comparison per expression. Supported operators are ==, !=, >, <, >=, and <=. The left
 side of `when` and `require` names a parameter; the right side is a literal. Strings and booleans
-support only == and !=. Required and detected parameters may participate. Compilation checks each
+support only == and !=. Required and detected parameters may participate. FlowRs checks each
 constraint in every reachable profile and selector value, keeping declared defaults fixed and
 allowing parameters without defaults to take any value in their effective domains. If no assignment
-can satisfy a constraint, compilation exits 78. Fix the constraint, bounds, or conflicting defaults
+can satisfy a constraint, `flowrs check` exits 78. Fix the constraint, bounds, or conflicting defaults
 named in the diagnostic; changing -p values cannot make those defaults work. Constraints that can
 be satisfied are checked again against the complete run assignment.
 
