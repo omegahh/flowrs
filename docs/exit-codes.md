@@ -218,6 +218,7 @@ dependent findings. Fix the reported problems and validate again.
 | `constraint_op_unsupported`     | A constraint's operator is not supported for the operand's type.                           |
 | `constraint_unknown_param`      | A constraint references a param that is not declared.                                      |
 | `constraint_failed`             | A constraint fails for resolved values or cannot be satisfied with its declared fallbacks. |
+| `unsatisfiable_constraints`     | No assignment within the closed parameter domains satisfies the constraint set.            |
 
 **Detection**
 
