@@ -3,7 +3,7 @@
 | Code          | Meaning                                                                |
 | ------------- | ---------------------------------------------------------------------- |
 | `0`           | Run succeeded; executed successful steps passed declared-output checks |
-| `1-63`        | Author-declared errors; failing step codes pass through                |
+| `1-63`        | Author-declared errors                                                 |
 | `64`          | Invalid invocation or supplied parameter                               |
 | `65`          | Malformed or corrupt input/package                                     |
 | `70`          | Runtime or internal failure                                            |
@@ -22,9 +22,9 @@
 Codes 120–126 are engine-reserved and are not reportable through `die`. Code 127 is reportable.
 Code 128 is the reserved signal base, and actual signal exits begin at 129.
 
-CLI argument-parser errors exit 64. User-skipped or filtered steps get no fresh output check. On
-resume, completed uncached work is retained when it declares no outputs or all declared output
-paths still exist. A successful run does not guarantee that every step's outputs exist.
+CLI argument-parser errors exit 64. User-skipped or filtered steps get no fresh output check.
+A successful run does not guarantee that every step's outputs exist. See
+[Resume](running.md#resume) for the full rules on retaining completed work.
 
 Missing or invalid client settings for a protected release exit 64. This includes the server URL,
 CA certificate, and customer identity file. Customer identity or machine-policy refusals exit 77.
@@ -33,16 +33,23 @@ invalid server response exits 70. Internal server errors include a correlation I
 request details to the server operator.
 
 If a protected-release run loses its active server lease, FlowRs stops the run and exits 80 unless
-an earlier unhandled pipeline failure determines the result. `status.json` records
+an earlier required step failure determines the result. `status.json` records
 `stop_cause: "LEASE_LOSS"` and the renewal failure details.
 
 For a protected release, send access failures to its publisher with the package version and exact
 error. For a code 65 package-integrity failure, download the package again from its publisher.
 Contact the publisher if the error continues.
 
-Step exit codes pass through unchanged, including codes outside the author band. A step that exits
-77 without a declared error can look like a customer authorization failure. Read `status.json` to
-identify the step and its code.
+When a step's process exit determines the run outcome, FlowRs passes its code through unchanged,
+even outside the author band. A step that exits 77 can look like a customer authorization failure.
+Check the step row in `status.json`. With `allow_failure = true`, the row records the process exit
+code and the run can still succeed.
+
+If the operating system refuses to start a step, FlowRs records `failed` with an `error` message.
+There is no process `exit_code` or `resolved_error`, and no `on_error` hook fires for that failure.
+Read the row's `error` and FlowRs stderr. For example, a direct program without execute permission
+can cause the run to exit 70. With `allow_failure = true`, the same launch failure can appear in
+a run that exits 0.
 
 ## Reportable built-in codes
 
@@ -77,7 +84,7 @@ See the [standard library guide](stdlib.md#check-input-files) for checks and the
 
 ## Machine-readable diagnostics
 
-Run `flowrs compile DIR --json` to write a diagnostic envelope to stdout:
+Run `flowrs check DIR --json` to write a diagnostic envelope to stdout:
 
 ```json
 {
@@ -95,7 +102,12 @@ Run `flowrs compile DIR --json` to write a diagnostic envelope to stdout:
 }
 ```
 
-On success, `compile --json` returns `{"ok":true,"exit_code":0,"diagnostics":[]}`.
+Both `flowrs check DIR --json` and `flowrs check DIR --compile FILE.flowpkg --json` emit one
+envelope. A clean check returns `{"ok":true,"exit_code":0,"diagnostics":[]}`. An optional
+`warnings` array carries nonfatal findings in the same format as `diagnostics`. These describe
+the initial source check, even if the build later succeeds or fails. A build or I/O failure
+can leave `diagnostics` empty. Read stderr for details.
+
 `inspect --json` returns the manifest projection on success and the diagnostic envelope on failure.
 The projection contains the same top-level manifest fields for each source type, along with its type,
 source, and any package or authorization details. If FlowRs cannot open a protected manifest, the
@@ -108,6 +120,7 @@ Argument-parser errors exit 64, print usage to stderr, and produce no JSON docum
 | Field                            | Contract                                                |
 | -------------------------------- | ------------------------------------------------------- |
 | `ok`, `exit_code`, `diagnostics` | Envelope fields; exit_code matches the process result   |
+| `warnings`                       | Initial check warnings, omitted when empty              |
 | `code`                           | Stable diagnostic identifier                            |
 | `field`                          | Stable dotted manifest path when present                |
 | `fatal`                          | Present as true when dependent checks could not run     |
@@ -147,7 +160,7 @@ dependent findings. Fix the reported problems and validate again.
 | `teardown_main_dependency` | A teardown step has a dependency edge to a main-DAG step.                                                                           |
 | `output_collision`        | Two steps declare overlapping outputs under the same run-owned root.                                                                 |
 | `cycle_detected`          | A cycle exists in the step-ordering graph formed by `depends_on` and `gather`.                                                       |
-| `retry_limit_exceeded`    | A retry count exceeds the maximum, on a step, in `[defaults]`, or on an `[[errors]]` entry.                                          |
+| `retry_limit_exceeded`    | The `retries` value on a step or in `[defaults]` exceeds 10.                                                                          |
 | `invalid_threads_weight`  | A step's `threads_weight` is 0.                                                                                                      |
 | `threads_weight_on_fixed` | A step declares `threads_weight` alongside a fixed `threads = <int>`.                                                                |
 | `invalid_thread_allocation` | A step's fixed `threads` allocation is 0.                                                                                            |
@@ -164,6 +177,7 @@ dependent findings. Fix the reported problems and validate again.
 | `invalid_collection_id_column`    | A `[collections.<name>] id_column` is empty.                                                    |
 | `unknown_collection`              | A `scatter` names a collection the manifest does not declare.                                   |
 | `unknown_gathered_step`           | A `gather` entry names a step that is not declared.                                             |
+| `duplicate_gathered_step`         | A step lists the same producer more than once in `gather`.                                     |
 | `gather_of_unscattered_step`      | A `gather` entry names a step that does not scatter.                                            |
 | `scatter_with_gather`             | A step declares both `scatter` and `gather`.                                                    |
 | `scatter_incompatible_step`       | A step is both `teardown` and scattered.                                                        |
@@ -221,6 +235,7 @@ dependent findings. Fix the reported problems and validate again.
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `multiple_profiled_params`           | More than one parameter declares profiles.                                                                                                                      |
 | `profiles_without_domain`            | A non-boolean profiled param has no `enum` declaring the values its profiles must partition.                                                                    |
+| `reserved_profile_name`              | A profile name matches a parameter field such as `default`.                                                                                                     |
 | `profile_empty`                      | A profile's member list is empty.                                                                                                                               |
 | `profile_value_not_in_enum`          | A profile member is outside the selector's domain.                                                                                                              |
 | `profile_value_duplicated`           | A value is listed more than once within or across profiles.                                                                                                     |
@@ -231,32 +246,35 @@ dependent findings. Fix the reported problems and validate again.
 
 **Errors and hooks**
 
-| Code                      | Raised when                                                                               |
-| ------------------------- | ----------------------------------------------------------------------------------------- |
-| `invalid_error_charset`   | An `[[errors]]` code uses a character outside `A-Z`, `0-9`, `_`, or is empty.             |
-| `duplicate_error_code`    | Two `[[errors]]` entries declare the same `code`.                                         |
-| `reserved_error_code`     | An `[[errors]]` code reuses an engine built-in name.                                      |
-| `exit_code_out_of_range`  | An `[[errors]]` `exit_code` is outside the author band.                                   |
-| `duplicate_exit_code`     | Two `[[errors]]` entries claim the same `exit_code`.                                      |
-| `unknown_hook_error_code` | A `[pipeline.hooks.on_error]` key is neither a declared `[[errors]]` code nor a built-in. |
-| `invalid_hook_script`     | A hook script name is empty, is an absolute path, or contains a path separator or `..`.   |
+| Code                                | Raised when                                                                               |
+| ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| `invalid_error_charset`             | An `[[errors]]` code uses a character outside `A-Z`, `0-9`, `_`, or is empty.             |
+| `duplicate_error_code`              | Two `[[errors]]` entries declare the same `code`.                                         |
+| `reserved_error_code`               | An `[[errors]]` code reuses an engine built-in name.                                      |
+| `exit_code_out_of_range`            | An `[[errors]]` `exit_code` is outside the author band.                                   |
+| `duplicate_exit_code`               | Two `[[errors]]` entries claim the same `exit_code`.                                      |
+| `unknown_hook_error_code`            | A `[pipeline.hooks.on_error]` key is neither a declared `[[errors]]` code nor a built-in. |
+| `invalid_hook_script`                | A hook script name is empty, is an absolute path, or contains a path separator or `..`.   |
 
 **Cache**
 
 | Code                       | Raised when                                                                                    |
 | -------------------------- | ---------------------------------------------------------------------------------------------- |
 | `cache_incompatible_step`  | A cached step is teardown, has a non-all_success trigger, lacks outputs, or declares overlapping outputs. |
+| `cache_key_on_uncached_step` | A step declares `cache_key` while `cache = false`.                                         |
 | `cache_key_unknown_param`  | A `cache_key` entry names a param that is not declared.                                        |
-| `cache_key_readonly_param` | A step with `cache = true` lists a readonly parameter in `cache_key`.                           |
 
 **Invocation**
 
 | Code                       | Raised when                                                                                                               |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `config_unreadable`        | A `-c` config file could not be read, or its JSON/TOML/KEY=VALUE content did not parse.                                   |
+| `config_unreadable` | The `-c` file could not be read as a flat `.toml` table of scalar parameters. |
 | `config_param_collision`   | A config file assigns the same parameter more than once, including keys differing only in case.                           |
 | `invalid_param_override`   | A `-p` override is not `KEY=VALUE`, or its key is empty.                                                                  |
-| `missing_step_executable`  | Packaging was requested but a step's `exec` file does not exist under `steps/`.                                           |
+| `buildable_program` | Warning. A declared direct program is missing and a Makefile may build it. |
+| `missing_inputs_section` | Warning. The pipeline declares tracked inputs but the README lacks a literal `## Inputs` section. |
+| `missing_hook_script` | A declared hook file is missing from `hooks/`. |
+| `missing_step_executable` | A declared step program is missing from `steps/`. |
 | `environment_check_failed` | `inspect --check-environment` found a required tool, package, or shared library missing. One diagnostic per missing item. |
 
 <!-- END DIAGNOSTIC CODES -->
