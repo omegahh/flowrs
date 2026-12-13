@@ -57,7 +57,7 @@
   ],
   "$defs": {
     "CollectionDef": {
-      "description": "A deterministic set of items, loaded from one file.\n\nUnknown fields are refused, for the reason\n[`Manifest`](crate::manifest::Manifest) gives.",
+      "description": "A deterministic set of items, loaded from one file.\n\nUnknown fields are refused.",
       "type": "object",
       "properties": {
         "format": {
@@ -77,7 +77,7 @@
           "type": "string"
         },
         "source": {
-          "description": "The file the items are read from, relative to the input directory or absolute.\nOnly a leading `${INPUT_DIR}` expands; other engine variables are refused.",
+          "description": "The file the items are read from, relative to the input directory or absolute.\nOnly a leading `${INPUT_DIR}` expands; other FlowRs variables are not allowed.",
           "type": "string"
         }
       },
@@ -88,7 +88,7 @@
       ]
     },
     "CollectionFormat": {
-      "description": "How a collection file is parsed.\n\nAn enum rather than a free string so the accepted set is closed at parse time, and so the\nschema `generate-schema` publishes is the same set `Deserialize` accepts.",
+      "description": "How a collection file is parsed.\n\nA collection file uses tab-separated values with a header row, or a JSON array of objects.",
       "oneOf": [
         {
           "description": "One header row naming the columns, then one row per item, tab-separated.",
@@ -139,7 +139,7 @@
           "type": "string"
         },
         "exit_code": {
-          "description": "Process exit code that signals this error (author band: 1..=63, unique).\nA step exits with this code to report the error; the engine maps it back.",
+          "description": "Unique process exit code in the custom pipeline range, 1..=63.\nA step exits with this code to report the error, and FlowRs uses it to find this definition.",
           "type": "integer",
           "format": "int64",
           "maximum": 63,
@@ -151,15 +151,6 @@
             "string",
             "null"
           ]
-        },
-        "max_retries": {
-          "description": "Max retries for this error type (overrides step-level retries)",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0
         },
         "message": {
           "description": "Human-readable message (static; no runtime placeholders)",
@@ -594,7 +585,7 @@
           "minLength": 1
         },
         {
-          "description": "How a step's execution is spread over a collection's items.\n\nAbsent means the step runs once. A `scatter` step runs once **per item**, in the item's own\ndirectory, with its own cache entry and its own log.\n\n`Deserialize` accepts both `scatter = \"samples\"` and `scatter = { collection = \"samples\" }`. The\ngenerated schema describes both forms. The table permits only `collection`.",
+          "description": "How a step's execution is spread over a collection's items.\n\nAbsent means the step runs once. A `scatter` step runs once **per item**, in the item's own\ndirectory, with its own cache entry and its own log. Set it to a collection name or a table\ncontaining `collection`, such as `scatter = { collection = \"samples\" }`.",
           "type": "object",
           "properties": {
             "collection": {
@@ -613,13 +604,18 @@
       "description": "A single step in the pipeline workflow.\n\nUnknown fields are rejected.",
       "type": "object",
       "properties": {
+        "allow_failure": {
+          "description": "Allow this step to fail without failing the run or stopping independent work.\nFailed executions still report their errors and count as failures in trigger rules.",
+          "type": "boolean",
+          "default": false
+        },
         "cache": {
-          "description": "Reuse this step's results across runs when its inputs are unchanged.\n\nCached scalar outputs live under `${OUT_DIR}`; scattered outputs live under `${ITEM_OUT}`.\nA cached step must declare at least one output. FlowRs stores a separate publication under\nthe work directory and restores it to the declared output paths on a cache hit. The declared\noutput scope is part of the identity, alongside the fields described by `cache_key`. Pipeline\nand step names and versions are not hashed; matching execution contracts share an entry. A\nmatching completed entry reuses the existing results without executing the step.",
+          "description": "Reuse this step's results across runs when its inputs are unchanged.\n\nCached scalar outputs live under `${OUT_DIR}`; scattered outputs live under `${ITEM_OUT}`.\nA cached step must declare at least one output. FlowRs stores a separate cache entry under\nthe work directory and restores it to the declared output paths on a cache hit. The declared\noutput scope is part of the identity, alongside the fields described by `cache_key`. Pipeline\nand step names and versions are not hashed; matching execution contracts share an entry. A\nmatching completed entry reuses the existing results without executing the step.",
           "type": "boolean",
           "default": false
         },
         "cache_key": {
-          "description": "Parameters whose values are part of this step's cache identity.\n\nList the non-readonly parameters that affect this step's results. Identity also includes\nexecutable content, input metadata, declared output scope and paths, and relevant upstream\nidentities. Imported libraries, tool versions, and unlisted parameters are outside this\ntracking.",
+          "description": "Parameters whose resolved values are part of this step's cache identity.\n\nList the declared parameters that affect this step's results.\nIdentity also includes executable content, input metadata, declared output scope and\npaths, and relevant upstream identities. Imported libraries, tool versions, and unlisted\nparameters are outside this tracking.",
           "type": "array",
           "default": [],
           "items": {
@@ -627,7 +623,7 @@
           }
         },
         "depends_on": {
-          "description": "Step names that must complete before this step. Teardown steps can depend only on other\nteardown steps; dependency edges cannot cross the post-DAG phase boundary.",
+          "description": "Step names that must finish before this step. Teardown steps can depend only on other\nteardown steps. Dependencies cannot connect teardown and non-teardown steps.",
           "type": "array",
           "default": [],
           "items": {
@@ -639,19 +635,20 @@
           "type": "string"
         },
         "gather": {
-          "description": "The scattered steps this step consumes the completed results of, as one batch.\n\nNamed steps must be scattered. This consumer waits for their item executions and receives\n`FLOWRS_GATHER_MANIFEST` listing the batch, without outcomes. It cannot also scatter;\nuse `depends_on` for paired dependencies between steps over the same collection.",
+          "description": "The scattered steps this step consumes the completed results of, as one batch.\n\nList each scattered step once. This consumer waits for their item executions and receives\n`FLOWRS_GATHER_MANIFEST` listing the batch, without outcomes. It cannot also scatter;\nuse `depends_on` for paired dependencies between steps over the same collection.",
           "type": "array",
           "default": [],
           "items": {
             "type": "string"
-          }
+          },
+          "uniqueItems": true
         },
         "label": {
           "description": "Human-readable label for this step",
           "type": "string"
         },
         "outputs": {
-          "description": "Expected output paths, checked after a successful exit.\nScalar paths must be below ${OUT_DIR}. Scattered outputs must be below ${ITEM_OUT}; the\nitem output root itself is not an output. Temporary directories are not valid output roots.\nA missing output converts exit 0 into a failure.",
+          "description": "Expected output paths, checked after a successful exit.\nScalar paths must be below ${OUT_DIR}. Scattered outputs must be below ${ITEM_OUT}; the\nitem output root itself is not an output. Temporary directories are not valid output roots.\nFlowRs removes these paths before each execution attempt, recursively removing directories.\nA final failed attempt can leave partial files at these paths.\nA missing output converts exit 0 into a failure.",
           "type": [
             "array",
             "null"
@@ -694,16 +691,16 @@
           "default": null
         },
         "teardown": {
-          "description": "Run in a post-DAG phase after every main-DAG execution settles, including after a step\nfailure. Dependencies and trigger rules apply within that phase. Teardown cannot be cached\nor scattered. It does not start after cancellation or setup failure, and runs again on resume.",
+          "description": "Run after every non-teardown step execution settles, whether those steps succeed or fail.\nDependencies and trigger rules apply among teardown steps. Teardown cannot be cached or\nscattered. It does not start after cancellation or setup failure, and runs again on resume.",
           "type": "boolean",
           "default": false
         },
         "threads": {
-          "description": "Thread allocation: \"auto\" (share capacity left after admitted fixed costs) or a positive\nfixed count limited to the run budget. Scripts receive the actual allocation as `THREADS`.",
+          "description": "Thread allocation: \"auto\" (share the remaining budget) or a positive fixed count limited\nto the run budget. Scripts receive the actual allocation as `THREADS`.",
           "$ref": "#/$defs/ThreadAllocation"
         },
         "threads_weight": {
-          "description": "Relative share of remaining capacity among `\"auto\"` logical steps admitted together.\n\nA ratio, not a thread count: weights are meaningful only against the other members of the\ncohort, so they scale with `-@` rather than pinning a number. Two ready steps weighted 3 and\n1 split what is available 3:1 — six and two threads under `-@ 8`, three and one under `-@ 4`.\n\nDefaults to 1. Weights affect allocations when multiple auto steps are ready together.\n\nContradictory with a fixed `threads`, and rejected as such: a fixed cost already states the\nexact number of permits the step wants, leaving no share to divide.",
+          "description": "Relative weight used to divide available threads among ready `\"auto\"` steps.\n\nA ratio, not a thread count. Two ready steps weighted 3 and 1 divide the available budget\n3:1, receiving six and two threads under `-@ 8`, or three and one under `-@ 4`.\n\nDefaults to 1. Weights matter when multiple auto steps are ready together.\n\nDo not set this alongside a fixed `threads` value. A fixed value already specifies the\nrequested thread count.",
           "type": [
             "integer",
             "null"
@@ -809,21 +806,6 @@
           "description": "At least one upstream task must fail",
           "type": "string",
           "const": "one_failed"
-        },
-        {
-          "description": "No upstream tasks failed (success or skipped OK)",
-          "type": "string",
-          "const": "none_failed"
-        },
-        {
-          "description": "No failures and at least one success",
-          "type": "string",
-          "const": "none_failed_min_one_success"
-        },
-        {
-          "description": "No upstream tasks were skipped",
-          "type": "string",
-          "const": "none_skipped"
         }
       ]
     }
