@@ -15,7 +15,7 @@ Create a pipeline directory:
 flowrs create demo -d "My first pipeline"
 ```
 
-The scaffold includes a working Bash step, examples in other languages, and the FlowRs standard
+The scaffold includes a working Bash step, an optional C++ example, and the FlowRs standard
 library. The main files are:
 
 ```text
@@ -34,8 +34,8 @@ scripts, such as a completion notification.
 
 ## Declare a step and its output
 
-Replace `demo/manifest.toml` with this example. It adds an output declaration to the scaffold's
-greeting step:
+The scaffold already declares the greeting output. To give the step a fixed allocation, add
+`threads = 1` to `[steps.hello]`. Here is the resulting minimal manifest.
 
 ```toml
 [pipeline]
@@ -70,7 +70,7 @@ detected defaults, and profiles.
 
 ## Write the script
 
-Replace `demo/steps/hello.sh` with:
+The starter script in `demo/steps/hello.sh` writes the resolved greeting.
 
 ```bash
 #!/usr/bin/env bash
@@ -94,21 +94,23 @@ environment variables and log paths.
 
 ## Validate and try a run
 
-Build and validate the pipeline, then check that its environment requirements are available:
+Inspect the manifest and check the source directory. The final command probes the declared
+host requirements and can execute Python or R package initialization.
 
 ```bash
-flowrs compile demo
-flowrs inspect demo --check-environment
+flowrs inspect ./demo
+flowrs check ./demo --json
+flowrs inspect ./demo --check-environment
 ```
 
-If the pipeline has a `Makefile`, `compile` validates the manifest before running `make clean` and
-`make`, then checks executable paths against the built tree. Without `-o`, it does not write a
-package. These commands do not run the pipeline steps, so test the
-pipeline with a small run:
+`flowrs check` validates the manifest, graph, parameter declarations, and declared step, detector,
+and hook files without executing code or writing files. Review `warnings` in its JSON output.
+For a missing direct program and a `Makefile`, the check reports `buildable_program`. Build any
+such programs before running from source. Verify actual launch and results with a small run.
 
 ```bash
 mkdir -p input
-flowrs run demo -i input -w work -t first -p message='Hello from my pipeline!'
+flowrs run ./demo -i input -w work -t first -p message='Hello from my pipeline!'
 cat work/first/hello.txt
 ```
 
@@ -134,18 +136,21 @@ waits for the batch. See [Dependencies and parallelism](dependencies.md) for sca
 trigger rules, and teardown steps. Use lifecycle hooks for notifications. Put work in a step when
 its failure must fail the run.
 
-Once the pipeline works, consider [caching](running.md#caching) for expensive steps. A cached step
-needs declared output paths and `cache_key` parameters for every value that can affect its outputs.
-List parameters on each step whose outputs they affect. Upstream execution identities carry those
-changes to cached descendants. Setting `cache = true` alone is not enough. A cached step's declared
-output paths must not overlap each other. A directory output already includes its descendants, so
-do not also list a child path.
+Once the pipeline works, consider [caching](running.md#caching) for expensive main steps using
+the default `all_success` trigger. A cached step needs declared output paths and `cache_key`
+parameters for every value that can affect its outputs.
+List parameters on each cached step whose outputs they affect. When an uncached producer feeds a
+cached descendant, declare the relevant parameters on that descendant. A cached step's declared
+output paths must not overlap each other. A directory output already includes its descendants,
+so do not also list a child path.
 
-Treat declared outputs as write-once. Do not let downstream steps overwrite upstream outputs or
-edit published outputs in place. Regular-file outputs share data with the cache through hard links,
-and FlowRs does not check file contents. A replace-style edit such as `sed -i` detaches the run
-output. Symlinks are recreated in the cache. A later cache hit restores the published content over
-the declared output path.
+Treat published outputs as read-only. An in-place edit to a hard-linked output changes the cache
+and any other runs linked to it. If a downstream step needs to edit a file, copy it to a separate
+scratch or output path first. See [Outputs are write-once](running.md#outputs-are-write-once).
+
+FlowRs removes declared output paths before every execution attempt and recursively removes declared
+output directories. Retries clear partial results from the prior attempt. If a step's final attempt
+fails, treat any files it leaves at declared paths as partial results.
 
 ## Keep and share the pipeline
 
@@ -165,10 +170,12 @@ The command replaces the standard library and supplied language configuration (`
 and `.Rprofile`). It preserves your manifest, steps, sources, and build files. Review the diff, then
 validate and test the pipeline again before sharing it.
 
-Share the complete source directory or bundle it as a plaintext package:
+Share the complete source directory or bundle it as a plaintext package. The packaging command
+runs the checks first and, when a `Makefile` is present, executes `make clean` and `make` and
+checks the resulting files before writing the package.
 
 ```bash
-flowrs compile demo -o demo.flowpkg
+flowrs check ./demo --compile demo.flowpkg
 ```
 
 The recipient can pass `demo.flowpkg` directly to `flowrs run`. See [Share a pipeline](distributing.md)
