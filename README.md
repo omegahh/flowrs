@@ -1,7 +1,5 @@
 # **FlowRs** - A workflow engine for reproducible computational pipelines
 
----
-
 <p align="center">
   <img src="logo.png" alt="FlowRs logo" width="800">
 </p>
@@ -219,9 +217,9 @@ Scripts can inspect the FlowRs exit code to determine how a command ended.
 | `1-63` | Pipeline-declared error codes, passed through from a step |
 |   `64` | The command or one of its supplied values is invalid      |
 |   `65` | Input data or a package is malformed or corrupt           |
-|   `70` | Runtime or process failure, including a FlowRs error       |
+|   `70` | Runtime or process failure, including a FlowRs error      |
 |   `77` | Protected-release access was denied by identity or policy |
-|   `78` | Manifest is invalid                                        |
+|   `78` | Manifest is invalid                                       |
 |   `79` | No usable access is available for a protected release     |
 |   `80` | Access to a protected release was lost during the run     |
 
