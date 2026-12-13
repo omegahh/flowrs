@@ -56,7 +56,7 @@ The schema describes field names and value shapes, including both scatter spelli
 defaults, enum lists, profile membership, and `[params.NAME.PROFILE]` override tables. Parameter
 literals are strings, numbers, or booleans; JSON numbers include integer values.
 
-Run `flowrs compile PIPELINE --json` for semantic validation. Schema validation alone does not
+Run `flowrs check PIPELINE_DIR --json` for read-only semantic validation. Schema validation alone does not
 check that literals match a parameter's declared type, bounds, increment, or enum; that profiles
 partition its domain; that references resolve and the graph is acyclic; or that error codes and
 retry counts obey the engine's rules. Collection-file contents and supplied run-time values are
