@@ -7,45 +7,53 @@ flowrs run <PIPELINE> -i <INPUT_DIR> -w <WORK_DIR> [-t <TASK_ID>] [options]
 `<PIPELINE>` can be a registered name, a pipeline directory, or a `.flowpkg` file. The input
 directory must exist and allow read and search access.
 
-Without `-t`, FlowRs uses `WORK_DIR` as the run's `OUT_DIR`. With `-t TASK_ID`, it uses
-`WORK_DIR/TASK_ID`. Each task keeps its records, logs, and outputs in its own directory. FlowRs
-creates the work directory after validating the command.
+For a local pipeline, use an explicit path such as `./demo`. A bare name such as `demo` checks
+the registry before the current directory. Arguments with the `.flowpkg` extension always
+select a filesystem path. The same rules apply to `inspect`.
 
-The cache lives in `WORK_DIR/.flowrs-cache` and is shared across task IDs.
-
-For example, run a pipeline with an explicit task ID and thread budget:
+For a single run, use the work directory directly. FlowRs writes outputs, records and logs there.
+If `-w` names a new directory, its parent must already exist and be writable. For example,
+create `results/` before using `-w results/trial`.
 
 ```bash
-flowrs run demo -i input -w work -t run001 -@ 8
+flowrs run ./demo -i input -w work
 ```
 
-Start with the console summary, then use `status.json` and the logs for details. The
+To compare settings, give each run its own `-t` under a shared work directory. Use 3–64
+ASCII letters, digits, underscores or hyphens. FlowRs reserves the task IDs `logs`, `tmp`,
+`items`, `collections` and `gather`.
+For a pipeline declaring `min_quality`, these runs write to `comparison/low` and
+`comparison/high` and can reuse matching entries in `comparison/.flowrs-cache`.
+
+```bash
+flowrs run ./demo -i input -w comparison -t low  -p min_quality=10
+flowrs run ./demo -i input -w comparison -t high -p min_quality=30
+```
+
+Keep a standalone run separate from the root used by named tasks. A declared output directory
+at the root can replace a task directory. Keep work and scratch outside the input tree so
+their writes stay out of the input fingerprint.
+
+Start with the console summary, then use `status.json` and the logs for details.
 [Getting started](getting-started.md#read-the-result) explains these files. Use `status.json`
 for automation because `run` has no `--json` option.
 
 ## Run outcome and exit code
 
-Two things tell you how a run ended: the top-level `status` and the exit code. Success is
-`completed` and 0. Anything else is `failed`. An unhandled failure in the main pipeline takes
-precedence over teardown failures. If the main pipeline has none, the first unhandled teardown
-failure in step-name order supplies the exit code. When Ctrl-C determines the run result, the exit
-code is 130.
+A successful run exits 0 and records `completed` at the top level of `status.json`. A step is
+required by default. When a step declares `allow_failure = true`, its failure stays visible in
+its row with `status: "failed"` and `allow_failure: true`. The run can still succeed. Downstream
+[trigger rules](dependencies.md#trigger-rules) see the actual failure. The step may have left
+partial files, so check the row before using its outputs.
 
-**What counts as handled.** A downstream step can handle a failure when it has a direct `depends_on`
-edge and declares `trigger_rule = "one_failed"` or `"all_failed"`. The handler must actually run.
-Dependencies stay within regular work or the teardown phase, so a failure can only be handled in
-its own phase. A handler's failure also remains unhandled unless another downstream step absorbs it.
+The first failed required main execution observed by the scheduler decides the exit code. If
+none failed, the first failed required teardown step in step-name order decides it. An invalid
+manifest, an unresolvable parameter, a detector failure, or cancellation can still fail the run
+independently of step settings.
 
-Errors outside the step graph have no handler. A failing detector, an unresolvable parameter, or an
-invalid manifest fails the run outright.
-
-**Handled failures stay on the record.** The step still shows `failed` in `status.json`, with its
-exit code and reason. Read the top-level `status` to judge the run, not the presence of failed
-rows — a successful run can contain them.
-
-**Hooks.** `on_success` and `on_failure` follow the final outcome. `on_error.CODE` fires once per
-distinct error code, even when a handler later absorbed that failure, because the error did happen.
-A hook's own failure does not change the outcome.
+`on_success` and `on_failure` follow the final run outcome. Each configured `on_error.CODE`
+list fires once per distinct resolved error code after retries, including failures allowed by
+the manifest. A hook's own failure does not change the outcome.
 
 ## Check a pipeline before running
 
@@ -53,17 +61,27 @@ A hook's own failure does not change the outcome.
 parameters.
 
 ```bash
-flowrs inspect demo
-flowrs inspect demo --check-environment
-flowrs inspect demo -i input
+flowrs inspect ./demo
+flowrs inspect ./demo -i input
+flowrs inspect ./demo --check-environment
 ```
 
-These commands do not run pipeline steps. They read the manifest, and the environment mode probes the
-host. Add `--json` for scripted use with the manifest and environment modes. `inspect -i` is a
-plain-text reconciliation and cannot be combined with `--json` or `--check-environment`.
+For a source directory, `flowrs check ./demo --json` validates the manifest and declared
+program files without executing code or writing files. Review any `buildable_program` warnings
+and build those programs before running. See [Share a pipeline](distributing.md) for packaging.
 
-`--check-environment` reports what this machine is missing: tools, language packages, shared
-libraries. Tools bundled inside a protected package are not visible to it, and it says so.
+Plain `inspect` reads the manifest without launching pipeline units. The `-i` variant reports
+fingerprint coverage. It can report zero matches where a run would refuse the inputs, and it
+does not parse collections or validate files named in collection rows. This mode is plain text
+and cannot be combined with `--json` or `--check-environment`.
+
+`--check-environment` checks declared tools, language packages, and compiled library
+dependencies. Its Python and R probes use the invoking host's interpreters and search paths.
+A run adds the pipeline's own executables and language directories. The probes import or
+load the named packages, which can execute their initialization code. The report marks
+bundled tool and binary checks unavailable when the protected runtime tree is unavailable.
+Confirm actual launch and library resolution with a fixture run. Plain inspect and environment
+inspection support `--json`.
 
 A protected package also reports your authorization: whether this machine is allowed, the grant
 scope, and when it expires. If access is denied, add `-v` to see the details and contact the
@@ -76,14 +94,14 @@ publisher. [Exit codes](exit-codes.md) explains how those failures are classifie
 | `-i, --input-dir DIR`      | Existing input directory (required)                            |
 | `-w, --work-dir DIR`       | Work directory for results and the cache (required)            |
 | `-t, --task-id ID`         | Isolate this run's records and logs in `WORK_DIR/ID`           |
-| `-c, --config FILE`        | Read parameters from JSON, TOML, or `KEY=VALUE` lines          |
+| `-c, --config FILE`        | Read flat scalar parameters from a `.toml` file                |
 | `-p, --param KEY=VALUE`    | Set a parameter, repeat as needed, overriding `-c` values      |
 | `-@, --threads N`          | Set the total thread budget                                    |
 | `--max-in-flight N`        | Limit concurrent items for each scattered step                 |
 | `-s, --start-step STEP`    | Select this step and its descendants                           |
 | `-e, --end-step STEP`      | Select this step and its ancestors                             |
-| `-k, --skip-steps STEP...` | Skip the listed steps while retaining the graph                |
-| `--resume`                 | Continue the recorded run in the same output directory         |
+| `-k, --skip-steps STEP...` | Treat the listed steps as prepared                             |
+| `--resume`                 | Continue work or run new downstream steps                      |
 | `--tmp-dir PATH`           | Put temporary files under PATH instead of `OUT_DIR/tmp`        |
 | `--keep-tmp`               | Keep temporary files after the run, otherwise they are removed |
 | `-q`, `-v`, `-vv`          | Quiet, debug, or trace messages. `-q` wins                     |
@@ -95,32 +113,65 @@ and scattered items share that budget.
 
 ## Run part of a pipeline
 
-`-s` sets where to start and `-e` where to stop. With only `-s`, FlowRs runs that step and
-everything after it. With only `-e`, it runs everything up to that step. With both, it runs the
-steps between those endpoints.
+`-s` selects a step and its downstream dependents. `-e` selects a step and its upstream
+dependencies. With both, FlowRs selects the steps on paths connecting the endpoints, including
+the endpoints themselves. Teardown steps remain selected independently of this range.
 
 ```bash
-flowrs run demo -i input -w work -t slice -s analyze -e report
+flowrs run ./demo -i input -w work -t slice -s analyze -e report
 ```
 
-Steps outside the range do not run, and FlowRs does not produce what they would have produced —
-those files must already exist. That is why this is normally used to continue from where an earlier
-run left off.
+FlowRs loads every collection declared in the manifest, even if only steps outside the slice
+use it. A missing, unreadable, or invalid collection file causes exit 65 before any step runs.
 
-`-k` works differently: it skips the named steps but treats them as already run, so steps that
-depend on them still go ahead.
+For ordinary `depends_on` edges, supply any required results from outside the selected range in
+the same task directory. A [gather](dependencies.md#scattering-a-step) must include every
+producer it names in the selection. Omitting one exits 64 before hooks, detectors, or status
+writes, even if the producer's outputs already exist.
+
+Use `-k` to skip a leaf or teardown, or to supply prepared outputs for an internal step.
+The step stays in the graph and downstream triggers count it as successful. Each scalar or
+item row records `skipped` with reason `user`. A scattered step's aggregate row says `skipped`
+without a reason. Check `skip_steps` for the selected names or `items[].skip_reason` for each item.
+FlowRs leaves the skipped step's files alone, even if a cache entry exists.
+You are responsible for any inputs its consumers need. Check them before skipping the producer.
+Consumers with caching enabled can still restore their own matching results. FlowRs needs
+the upstream program files to compute those consumers' cache keys, even for skipped steps.
+
+An unknown name in `-s`, `-e`, or `-k`, or a range that selects no main step, causes exit 64
+before FlowRs creates scratch space, runs hooks or detectors, or replaces `status.json`.
+
+## Step outputs
+
+Before every execution attempt, FlowRs removes the step's declared output paths. It recursively
+removes declared directories, including their contents. When a step runs again, this removes prior
+results at those paths. Each retry clears partial outputs from the preceding attempt before starting.
+Files outside declared paths remain unless they are inside a declared output directory.
+
+A cache hit restores outputs without running the step. A step retained by resume or skipped by the
+selected run plan does not enter an execution attempt, so this cleanup does not run for it. After a
+process exits 0, every declared output must exist or the step fails with exit 120. A final failed
+attempt can leave partial files at declared paths, so use the step status to decide whether they are
+valid results. The existence check does not validate file contents or other domain-specific
+requirements.
 
 ## Caching
 
 FlowRs caches results so work can be reused across runs and pipelines. Before a cached step runs,
 FlowRs looks for a matching result in `WORK_DIR/.flowrs-cache`. On a hit, it restores the cached
 outputs to their declared paths. Regular files use hard links, symlinks are recreated, and directory
-outputs are mirrored recursively. On a miss, the step runs and FlowRs publishes its outputs to the
-cache for later reuse.
+outputs are mirrored recursively. On a miss, the step runs and can publish its outputs for later
+reuse.
+
+Publication requires every upstream execution in the full dependency chain to complete uncached,
+restore a cache entry, or publish a cache entry in this run. A step can still run with upstream
+results left in place by a slice, `-k`, or `--resume`. On a miss, its own outputs stay local if
+any upstream result lacks that current-run evidence. A matching cache hit can still be restored.
 
 ### Turning it on
 
-Add `cache = true` and declare `outputs`:
+Only main steps with `trigger_rule = "all_success"` (the default) can use caching.
+Set `cache = true` and declare at least one output.
 
 ```TOML
 [steps.analyze]
@@ -156,25 +207,28 @@ the entry no longer matches:
   directories or special files are refused. FlowRs does not hash file contents
 - The step's script
 - The paths declared in `outputs`
-- The parameters listed in `cache_key`
+- The resolved values of the parameters listed in `cache_key`
 - The execution identities of upstream steps — changes to their hashed computation contracts
   propagate to downstream identities
 - For scattered steps, the parsed collection and item identity
+- For a gather, the producer names in the order listed in `gather` and their collection digests.
+  Renaming or reordering producers changes the gather's key and can invalidate downstream cache entries.
 - For protected releases, the signed runtime identity
 
-A new tool version, a different thread count, or a parameter omitted from `cache_key` on every step
-whose outputs it affects does not change the identity. FlowRs cannot see those influences, so keeping
-them stable is your job. Producer metadata such as pipeline versions and step labels is not part of
-cache equality.
+A new tool version, a different thread count, or a parameter omitted from `cache_key` on every
+cached step whose outputs it affects does not change the identity. FlowRs cannot see those
+influences, so keeping them stable is your job. Producer metadata such as pipeline versions and
+step labels is not part of cache equality.
 
-List each parameter in the `cache_key` of every step whose outputs it affects. Upstream execution
-identities carry those declared effects to cached descendants.
+List each parameter in the `cache_key` of every cached step whose outputs it affects. When an
+uncached producer feeds a cached descendant, declare the relevant parameters on that descendant.
 
 When `[pipeline.input].include` is present, only matching files contribute to the fingerprint.
 FlowRs still traverses directories to find matches, but does not stat unmatched files. Directory
 existence and listings are outside the declared input set. Reads outside the patterns can reuse stale
-cached results, so declare every file a step reads and record external result-affecting parameters in
-`cache_key`. Use `flowrs inspect PIPELINE -i INPUT_DIR` to review the tracked and untracked files.
+cached results, so declare every file a step reads and record external result-affecting parameters
+in each affected cached step's `cache_key`. Use `flowrs inspect PIPELINE -i INPUT_DIR` to review
+the tracked and untracked files.
 
 ### The cache belongs to the work directory
 
@@ -193,123 +247,88 @@ FlowRs never prunes. `.flowrs-cache` keeps growing as you run more, so this is y
 Clearing means removing entries from `.flowrs-cache`. That does not remove run outputs. A later run
 recomputes whatever it needs.
 
-Do not clear the cache while another run is using it. A step that is reading an entry when it is
-removed or replaced reports `CACHE_INPUT_CHANGED` (121). FlowRs records the cache publication
-generation it observed and detects when that publication changes or disappears, even if a matching
-cache key is later published again. Check that no run is using the work directory before removing
-cache entries.
+Do not clear the cache while another run is using it. When a step uses an upstream result restored
+or published in this run, FlowRs checks that publication's generation. If it changes or disappears,
+the step reports `CACHE_INPUT_CHANGED` (121), even if a matching cache key is later published
+again. Check that no run is using the work directory before removing cache entries.
 
 ### Outputs are write-once
 
-Regular-file outputs and their cache copies share a file through hard links. After a run finishes,
-keep cached outputs write-once:
+Treat published outputs as read-only. A hard-linked regular file is shared by the cache and any
+runs linked to that entry. An in-place edit through any of those paths changes the file for all of
+them without invalidating the cache. FlowRs leaves file permissions unchanged.
 
-- **Editing a regular file in place** changes the cached copy too. FlowRs recreates symlinks instead
-  of hard-linking them.
-- **Replacing a regular-file output with a new file** detaches it from the cache. The next cache hit
-  restores the cached content over it.
-- **Writing to an upstream step's declared output from downstream** corrupts that step's cache
-  entry.
-
-Use `${TMP_DIR}` for anything temporary.
+If you or a downstream step need to edit a file, copy it to a separate path first. Use `${TMP_DIR}`
+for a temporary copy or the downstream step's own output path for a persistent result. Replacing
+the file at its original run path detaches it from the shared file, and a later cache hit can
+overwrite that replacement.
 
 ## Resume
 
-### Why resume exists
+Use `--resume` to continue the same work in the same output directory. It lets you repair a
+failed step after hours of upstream processing. It also lets you extend a finished pipeline
+with a downstream step and run just the work still needed.
 
-A pipeline can run for hours or days. If a reboot or a full disk cuts a run short, resume keeps
-completed uncached work when it declares no outputs or all declared output paths still exist. It
-retries steps that failed, never started, or lost a declared output.
-
-### Resume a run
-
-Run the same pipeline again with the same input directory, work directory, and task ID. If you left
-out `-t` the first time, leave it out again.
+For example, suppose `prepare` succeeded, `process` failed because of its `mode` parameter,
+and you later add a `report` step that depends on `process`.
 
 ```bash
-flowrs run demo -i input -w work -t run001 --resume
+# Retry process with the corrected parameter and keep the completed preparation.
+flowrs run ./demo -i input -w work --resume -p mode=correct
+
+# After adding report to the manifest, reuse the completed work and the corrected value.
+flowrs run ./demo -i input -w work --resume
 ```
 
-Resume needs a prior `status.json` in the output directory and a matching `pipeline.name`. It reapplies
-the step selection that run recorded, so every recorded `-s` or `-e` endpoint must still exist.
-Combining `--resume` with `-s`, `-e`, or `-k` is an error.
+Confirm that the previous process and its children have exited. On shared storage, check the
+scheduler or the original host. FlowRs cannot verify a remote process and may remove its claim.
 
-### What resume reuses
+### What the record supplies
 
-Two things come from the record: the resolved parameters, and the step selection. Everything else is
-a setting of the invocation, and you supply it again as you want it for this run — `-@`,
-`--max-in-flight`, `--tmp-dir`, `--keep-tmp`, `-q`/`-v`. Passing `-p` or `-c` overrides the recorded
-parameter values.
+- Use the same `-w` and, if used, the same `-t`. Resume requires a matching `pipeline.name`
+  and an accepted parameter set in `status.json`.
+- `-p` and `-c settings.toml` override recorded writable parameters. Readonly values come from
+  current defaults. Removed parameters are ignored with a warning. Supply renamed values explicitly.
+- FlowRs applies the saved slice and `-k` exclusions to the current manifest. Leave `-s`, `-e`
+  and `-k` off the resume command. New steps participate inside that selection. An old `-e`
+  can exclude a newly appended step. A saved skip covers new items too.
+- Set resource, scratch and logging options again as needed.
 
-Rerunning after an interrupted run with nothing else changed is the straightforward case: run the
-command above and resume handles it.
+### What runs again
 
-The sections below explain which work can be retained after common changes.
+| Work | Resume behavior |
+| --- | --- |
+| Completed uncached step or item under `all_success` | Retain it when dependencies are satisfied and every declared output exists. With no declarations there is no file check. |
+| Failed, unfinished, new, or missing work | Schedule it under the current trigger rules. Missing uncached results also invalidate dependent work. |
+| Cached step | Look up the current identity. Restore a hit or execute a miss. |
+| Gather | Reevaluate it if a gathered collection changed, even if the only change was removing an item. Eligible uncached items keep their results. |
+| Other trigger rules and teardown | Reevaluate them on each invocation. Recorded user skips still apply. |
 
-### After editing the manifest
+Retained rows show `skipped` with reason `resume` and keep the earlier execution timings and
+exit code when available.
+A change to a parameter, script, profile, input, or version alone does **not** refresh
+completed uncached results. The existence check cannot establish that a file contains
+the right data. If a correction should change completed work, start a fresh run.
+Use a new work directory to avoid shared cache hits as well.
 
-Debugging a pipeline usually means editing `manifest.toml` — adding a step, fixing a script,
-changing a dependency.
+### If resume fails during setup
 
-- **A new selected step runs.** It has no recorded result, so resume executes it. The recorded step
-  selection can exclude a newly added step.
-- **An edited script does not re-run for an uncached completed step when it declares no outputs or
-  all its declared output paths still exist.** Resume does not compare the script with the recorded
-  run. If any declared output is missing, the step runs again. Resume checks path existence, not
-  output contents.
-- **A cached step looks up a new identity.** An edited script, a changed `cache_key` parameter, or a
-  moved output gives it a different identity: it restores a matching entry if the cache already
-  holds one, and executes on a miss.
-- **A changed dependency** can push a downstream step back into execution or leave it skipped,
-  depending on whether its upstream still counts as satisfied.
-
-If you edited the script of an uncached step and it declares no outputs or its declared outputs all
-exist, resume keeps the prior result. Run with a new task ID when the step must execute under the
-changed script regardless of its outputs. Cached steps still reuse entries that match.
-
-### After changing a parameter
-
-Pass the corrected value with `-p` or `-c`. It is applied on top of the recorded set.
-
-- **A cached step gets a new identity when one of its `cache_key` values changes or an upstream
-  execution identity changes.** FlowRs restores a matching entry or executes on a miss. List a
-  parameter in the `cache_key` of each step whose outputs it affects so the change propagates to
-  cached descendants.
-
-- **An uncached completed step with no declared outputs or all declared outputs present does not
-  re-run** because a parameter changed. A missing declared output makes it run again.
-
-So changing a parameter does not automatically refresh every step that reads it. Before overriding,
-check which steps list that parameter in `cache_key`. If many steps read it, or you are unsure,
-start a fresh run.
-
-### After changing input files
-
-Input fingerprints include relative paths, file sizes and file modification times, directory names
-when no input patterns are declared, and regular-file symlink target state. Broken symlinks are
-warned about and ignored. Files beginning with `.nfs` are ignored because NFS creates them as ghost
-files after an open file is unlinked. Symlinks to directories or special files fail fingerprinting.
-Changes to tracked metadata change every cached step's input identity, so each restores a matching
-entry if the cache holds one and executes otherwise.
-FlowRs does not hash file contents. An in-place edit that preserves a file's size and modification
-time can reuse the previous identity.
-
-**Uncached steps behave differently.** A step that completed last time keeps its outputs, whatever
-the input directory now contains, if it declares no outputs or all its declared output paths still
-exist. If an output is missing, the step runs again using the current input. If the bad input reached
-an uncached step and its outputs remain, cleaning the directory does not repair that step's result.
-Start a fresh run when the bad input may have touched uncached work.
+During setup, FlowRs copies the previous `params`, `input_fingerprint` and `collections` into a
+provisional `status.json`. It records the current values when the execution plan is ready.
+If setup fails first, for example because `-@` is below `min_threads` or a detector fails,
+the failed record can have a new `started_at` and still show the previous values.
+Fix the setup error and repeat any intended `-p` and `-c` overrides on the next `--resume`.
 
 ## Cancel a run
 
 Press `Ctrl-C` or send `SIGTERM`, `SIGHUP`, or `SIGQUIT` to cancel the run and stop its running steps.
 
-The exit code is 128 + signal — 130 for `Ctrl-C`. If an unhandled failure already decided the outcome
+The exit code is 128 + signal — 130 for `Ctrl-C`. If a required step's failure already decided the outcome
 before the cancellation, that failure's code stands.
 
 A cancelled step behaves in three ways:
 
-- It does not leave behind a failure that a failure handler could absorb
+- It cannot turn cancellation into success, even with `allow_failure = true`
 - Downstream steps still see it as failed, because its outputs may be incomplete
 - `status.json` records its status as cancelled
 
@@ -317,7 +336,7 @@ Regular and teardown steps still waiting their turn do not start. The `stop_caus
 status.json records which signal arrived.
 
 If a protected-release run loses its active server lease, FlowRs exits 80 and records
-`stop_cause: "LEASE_LOSS"` with the renewal error. An earlier unhandled pipeline failure keeps its
+`stop_cause: "LEASE_LOSS"` with the renewal error. An earlier required step failure keeps its
 exit code.
 
 An internal scheduler error also stops unfinished work. Running step rows become `cancelled`, and
@@ -348,7 +367,7 @@ The temporary files are removed when the run ends — `on_success`, `on_failure`
 cancellation. To keep them for debugging, add `--keep-tmp`:
 
 ```bash
-flowrs run demo -i input -w work -t debug --keep-tmp
+flowrs run ./demo -i input -w work -t debug --keep-tmp
 ```
 
 FlowRs prints the retained path when the run ends. It stores logs in `LOG_DIR` and declared results
