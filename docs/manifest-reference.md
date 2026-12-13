@@ -2,7 +2,7 @@
 
 A pipeline directory contains `manifest.toml` and its scripts. The manifest tells FlowRs what to run,
 which inputs and parameters it needs, and where to expect results.
-Use the [JSON schema](../schema/manifest-v1.json) for editor support. Run `flowrs compile DIR` to
+Use the [JSON schema](../schema/manifest-v1.json) for editor support. Run `flowrs check DIR` to
 check field types, dependencies, and manifest rules. FlowRs rejects unknown fields.
 
 Every manifest needs `[pipeline]` and at least one `[steps.<name>]` section. Other sections are optional.
@@ -47,9 +47,9 @@ metadata to the fingerprint. A run fails with `input_include_no_match` when the 
 trackable files. Run `flowrs inspect PIPELINE -i INPUT_DIR` to compare
 the declaration with a real input tree. Reads outside the declared set can produce stale cache hits.
 Document layout and symlink assumptions in the pipeline's `README.md`, and list result-affecting
-parameter values outside `-i` in the `cache_key` of every step whose outputs they affect. This
-includes uncached producers when their outputs feed cached descendants, since upstream execution
-identities carry the declared effects to those descendants.
+parameter values outside `-i` in the `cache_key` of every cached step whose outputs they affect.
+When an uncached producer's output feeds a cached descendant, declare the relevant parameter on the
+cached descendant.
 
 The manifest requires string values for `[pipeline].name` and `[pipeline].version`. Manifest
 validation does not apply path-segment rules to those metadata values. `flowrs create` and explicit
@@ -76,6 +76,7 @@ timeout = 3600
 retries = 2
 retry_delay = 30
 trigger_rule = "all_success"
+allow_failure = false
 outputs = ["${ITEM_OUT}/aligned.bam"]
 ```
 
@@ -84,17 +85,18 @@ outputs = ["${ITEM_OUT}/aligned.bam"]
 | `exec`, `label`  | Required executable path relative to `steps/` and human-readable label     |
 | `depends_on`     | Prerequisite step names                                                    |
 | `scatter`        | Collection name; run once per item                                         |
-| `gather`         | Scattered step names whose batches must finish                             |
+| `gather`         | Scattered step names whose batches must finish. List each name once.        |
 | `threads`        | Positive fixed count, limited to the run budget, or `"auto"` (default)     |
 | `threads_weight` | Positive relative share for auto allocations; default 1                    |
 | `timeout`        | Seconds before termination with `TIMEOUT` (124); unset means no timeout    |
 | `retries`        | Additional attempts after failure; default 0, maximum 10                   |
 | `retry_delay`    | Seconds between attempts; default 0                                        |
-| `trigger_rule`   | Upstream outcome condition; default `all_success`                          |
+| `trigger_rule`   | [Upstream outcome condition](dependencies.md#trigger-rules), default `all_success` |
+| `allow_failure`  | Allow this step to fail while the run succeeds. Defaults to false. |
 | `teardown`       | Run after regular steps finish; default false                  |
 | `outputs`        | Paths checked for existence after exit 0                                   |
-| `cache`          | Reuse declared results across runs; default false                          |
-| `cache_key`      | Parameter names that affect cached results                                 |
+| `cache`          | Reuse declared results across runs. Defaults to false. Requires a main step with `all_success` and declared outputs. |
+| `cache_key`      | Names of declared parameters whose resolved values affect this step's results. Requires `cache = true` |
 
 Use `depends_on` for scalar prerequisites or dependencies paired within one collection. A scalar step
 that consumes a scattered step lists it in `gather`, not in `depends_on`. Dependencies cannot cross
@@ -113,6 +115,10 @@ outputs = ["${OUT_DIR}/summary.tsv"]
 Declare the files or directories FlowRs should check after a step succeeds. A declared path must be
 below `${OUT_DIR}` for a scalar step or below `${ITEM_OUT}` for a scattered step. The root itself is
 not an output. Temporary paths under `${TMP_DIR}` or `${ITEM_TMP}` cannot be declared outputs.
+Before every execution attempt, FlowRs removes each declared output path. A declared directory is
+removed recursively. Retries repeat the cleanup, so partial outputs from the preceding attempt are
+discarded. A final failed attempt can leave partial files at declared paths. Files outside declared
+paths remain unless they are inside a declared output directory.
 
 FlowRs rejects `${INPUT_DIR}`, unknown or additional variables, reserved first path segments under
 `${OUT_DIR}`, and `.` or `..` components. Distinct scalar steps cannot declare overlapping paths
@@ -194,8 +200,8 @@ even when `exclusive_min` sets a higher lower bound.
 Bounds, increments, and enums apply together. An increment requires `min`. For integer parameters,
 both the increment and its `min` anchor must be whole numbers. A value with an increment must equal
 `min + n * increment` for a non-negative integer `n`. Defaults follow the same rules. Every enum
-must contain at least one value allowed by the effective constraints in each reachable profile, and
-an enum cannot be empty.
+must be nonempty, and every member must satisfy the effective constraints in each reachable
+profile.
 
 Number increment alignment allows floating-point rounding based on the value and anchor, up to one
 millionth of the increment. Integer alignment is exact. This tolerance never relaxes bounds or enum
@@ -214,7 +220,7 @@ uppercase. FlowRs rejects these names after converting them to uppercase:
   `NUMEXPR_NUM_THREADS`, `NUMEXPR_MAX_THREADS`, `RAYON_NUM_THREADS`, `POLARS_MAX_THREADS`,
   `OMP_DYNAMIC`, `MKL_DYNAMIC`, `FLOWRS_COLLECTION`, `FLOWRS_ITEM_ID`, `FLOWRS_ITEM_INDEX`,
   `FLOWRS_ITEM_FILE`, `ITEM_OUT`, `ITEM_TMP`, `FLOWRS_GATHER_MANIFEST`, `PYTHONPATH`,
-  `R_LIBS_USER`, `R_PROFILE_USER`, `BASH_ENV`, `EXIT_CODE`, `FAILED_STEP`, `ERROR_CODE`,
+  `R_LIBS_USER`, `R_PROFILE_USER`, `BASH_ENV`, `FLOWRS_STDLIB_VERSION`, `EXIT_CODE`, `FAILED_STEP`, `ERROR_CODE`,
   `CANCELLED`, and `CANCELLED_BY`.
 - Host and language variables: `PATH`, `HOME`, `USER`, `SHELL`, `PWD`, `OLDPWD`, `TMPDIR`, `LANG`,
   `TZ`, `TERM`, `HOSTNAME`, `PYTHONHOME`, `R_LIBS`, `R_HOME`, `LD_LIBRARY_PATH`,
@@ -224,14 +230,18 @@ uppercase. FlowRs rejects these names after converting them to uppercase:
 Only values supplied by `-p`, `-c`, resume data, detectors, or manifest defaults enter parameter
 resolution. FlowRs exports the resolved values to unit processes.
 
-Resolution uses, highest first:
+For writable parameters, the first available source wins in this order.
 
 ```text
-readonly gate > -p > config > compatible resume > detected > profile default > base default > unset
+-p > -c > saved value on --resume > detector > profile default > base default > unset
 ```
 
-On resume, recorded values come after explicit overrides and before detection. Readonly parameters
-use the current manifest's defaults, including profile overrides, and cannot have detectors.
+On `--resume`, FlowRs reuses the saved value of each still-declared writable parameter, even
+when a detector or default originally supplied it. FlowRs checks the winning value against
+the current type and the selected profile's rules. An invalid saved value causes exit 64
+unless you replace it with `-p` or `-c`. FlowRs does not fall back to a new default in that case.
+Readonly parameters reject explicit overrides, ignore saved values, and use the current
+manifest's defaults, including profile overrides. They cannot have detectors.
 
 <a id="required-parameters"></a>
 
@@ -246,13 +256,20 @@ before FlowRs uses any defaults that depend on it.
 FlowRs also rejects unknown names, readonly overrides, invalid types, and domain violations it can
 check without detector results before running detectors. There is no `required = true` field.
 
-Config files use JSON, TOML, or `KEY=VALUE` lines. FlowRs selects the format by file extension.
-Explicit `-p` values override config values, and when `-p` repeats a parameter, the last value wins.
+Use `-c settings.toml` for flat, top-level assignments. Use the lowercase `.toml` extension.
+Each value must be a string, integer, finite number, or boolean. For example, a pipeline
+declaring these three parameters can read this file directly.
 
-Each config file may assign a parameter only once. For example, `X` and `x` are duplicates, as are
-two JSON keys both named `X`. Duplicates fail with exit code 64. FlowRs preserves whitespace in CLI
-strings. Environment-file and detector values follow their trimming rules. Parameter strings cannot
-contain NUL.
+```toml
+min_quality = 20
+label = "first pass"
+verbose_output = false
+```
+
+Omit table headers such as `[params]`. Nested values, arrays, dates, duplicate names (including
+case variants such as `X` and `x`), and invalid file extensions fail with exit 64.
+Repeated `-p` assignments use the last value and override the file. FlowRs preserves whitespace
+in CLI strings. Parameter strings cannot contain NUL.
 
 <a id="detector--a-computed-default"></a>
 
@@ -262,8 +279,8 @@ there are no profiles. Each entry can include `required`, `default`, `lower` and
 with `exclusive` flags, and an increment with its anchor. Optional fields are omitted when they do
 not apply.
 
-Each step includes `cache: true` when result reuse is enabled and a nonempty `cache_key` array when
-cache-key parameters are declared.
+Each step includes `cache: true` when result reuse is enabled. A nonempty `cache_key` is valid only
+when `cache = true`.
 
 ### `detector` - a computed default
 
@@ -296,12 +313,16 @@ whitespace inside it. Detector values must fit on one line because the report pr
 line-oriented.
 
 FlowRs skips detection for a parameter that already has a supplied or resumed value. If other
-unsupplied parameters use the same script, FlowRs still runs it once for those parameters.
+parameters still need the same script, FlowRs runs it once and ignores any answers for those
+already supplied or resumed. Report each parameter that names the script once. FlowRs warns and
+ignores malformed reports and answers for unrelated or undeclared parameters.
+FlowRs retains one report per parameter naming the script plus eight extra reports in emission
+order. If a script exceeds this total, FlowRs warns and only logs subsequent reports.
 
-Report each answer once, and only for parameters that name the detector script. Extra answers cause
-a warning and are ignored. If the script omits an answer, FlowRs warns. It uses the base default if
-one exists, and otherwise parameter resolution fails. A nonzero exit, timeout, duplicate answer, or
-invalid value fails the run even when a default exists.
+If the script exits successfully without a requested answer, FlowRs warns and uses the parameter's
+base default if one exists. Without a default, resolution fails. A duplicate or invalid answer for a
+requested parameter, a nonzero exit, or a timeout fails the run even with a default. Set
+`detector_timeout` in `[pipeline]` to change the per-script limit (60 seconds by default).
 
 Detector logs are under `logs/detectors/`. `status.json.detectors` groups successful detected values
 by script, but it is not a full execution history. A silent or failed detector may have no entry, so
@@ -313,6 +334,11 @@ At most one parameter can select profiles. A string or numeric selector needs an
 categories. A boolean selector has two categories, `true` and `false`. Every category member must
 satisfy the selector's bounds and increment, and every profile must contain a legal member. The
 mapping must include each legal selector value exactly once.
+
+Profile names share a table with parameter fields. FlowRs reserves the case-sensitive names
+`default`, `description`, `detector`, `enum`, `exclusive_max`, `exclusive_min`, `group`, `increment`,
+`max`, `min`, `profiles`, `readonly`, and `type` even when no overrides are present.
+For example, use `standard` for a profile name and keep `default` for the value it supplies.
 
 Profile values inherit fields from the base declaration. When profiles exist, the base declaration
 is not an additional profile. Defaults must satisfy the constraints of every profile where they can
@@ -339,6 +365,16 @@ default = 35
 default = 75
 ```
 
+Suppose a run used `read_type=single` and saved the default `min_len=35`. Resuming with
+`-p read_type=paired` alone keeps `35`. If the paired profile also sets `min = 50`, that
+resume exits 64. To use `75` for unfinished or newly added work, override both values.
+
+```bash
+flowrs run ./demo -i input -w work --resume -p read_type=paired -p min_len=75
+```
+
+If the change should also affect completed work, start a [fresh run](running.md#resume).
+
 List individual values in each selector category, including for numeric selectors. Profile
 overrides may set `default`, `min`, `max`, `exclusive_min`, `exclusive_max`, or `increment`.
 Do not put profile overrides on the selector or on a parameter with a detector. Readonly parameters
@@ -355,7 +391,6 @@ exit_code = 20
 category = "input"
 message = "No input data found"
 retryable = false
-max_retries = 2
 help_url = "https://example.org/help/no-input"
 ```
 
@@ -365,14 +400,20 @@ be from 1 to 63. Do not reuse a FlowRs-reserved name. Reportable built-ins can b
 without a declaration, while engine-reserved names are not available through `die`. `category`
 and `message` describe the error. The message does not support placeholders.
 
-Report a named failure with `die NO_INPUT_DATA "details"`. FlowRs records the error definition and
-returns the step's exit code. A process can also exit with an undeclared code. Check the step record
-to distinguish that from an engine failure.
+Report a named failure with `die NO_INPUT_DATA "details"`. FlowRs records the error definition
+and the process exit code in the step row. That code becomes the run's exit code if this failure
+determines the [run outcome](running.md#run-outcome-and-exit-code). A process can also exit
+with an undeclared code. Check the step record to distinguish that from an engine failure.
 
-`retryable` defaults to `false`, so that error is not retried. If it is `true`, `max_retries`
-overrides the step's retry count for that failure. It limits retries across the step, and changing
-exit codes does not reset the count. FlowRs does not retry timeouts, signal exits, or missing
-declared outputs. `help_url` is optional. See [Exit codes](exit-codes.md).
+For an error declared in `[[errors]]`, `retryable` defaults to `false` and the step stops immediately.
+Set it to `true` to use the step's `retries` budget. Reportable built-ins and undeclared process
+exits also use that budget. Timeouts (124), signal exits (129–192), and missing declared outputs
+after exit 0 stop the step immediately. A process returning 120 directly uses the retry budget.
+Changing exit codes does not reset the count. `help_url` is optional. See [Exit codes](exit-codes.md).
+
+In `status.json`, `resolved_error.retryable` describes whether the failure can use the retry
+budget. It stays true even when the budget is zero or exhausted. Check `attempts` to see how many
+times the step actually ran. FlowRs omits this field for a single attempt.
 
 <a id="pipelinehooks--lifecycle-scripts"></a>
 
@@ -399,9 +440,9 @@ completed.
 | Hook            | When it starts                                                                                     |
 | --------------- | -------------------------------------------------------------------------------------------------- |
 | `on_start`      | After pipeline loading, before detection                                                           |
-| `on_success`    | After successful main and teardown work                                                            |
+| `on_success`    | When the run succeeds, including runs with allowed failures                                                            |
 | `on_failure`    | After failure or handled cancellation, once the lifecycle has started                              |
-| `on_error.CODE` | Once per run, on the first step or detector failure with that resolved code; excludes cancellation |
+| `on_error.CODE` | Once per run on the first terminal step or detector failure with that code, excluding cancellation |
 
 Hooks run asynchronously, so do not use `on_start` to prepare files that steps need. FlowRs waits
 for started hooks before reporting the final result. Each script has a five-minute timeout. Early
@@ -411,9 +452,11 @@ Each `on_error.CODE` list runs at most once per invocation, including a resumed 
 scripts run in list order. Batches for different error codes run one at a time, outside the step
 thread budget. A repeated failure with the same code does not launch another batch, even if a hook
 fails, times out, is missing, or cannot launch. Each distinct code gets its own batch. All instance
-failures remain in `status.json`, and `on_failure` still runs once at the end. The run waits for
-admitted batches, including batches queued before cancellation. A script's timeout starts when it
-begins to run.
+failures remain in `status.json`. Allowed failures with a resolved code still trigger
+`on_error.CODE` after retries. If the operating system refuses to launch a step, its row
+has an `error` message and no resolved code, so no `on_error` hook fires for that failure.
+Only a failed run triggers `on_failure`. The run waits for admitted batches, including batches
+queued before cancellation. A script's timeout starts when it begins to run.
 
 Hooks receive the engine path variables. Their parameters and outcome variables depend on when they run.
 
@@ -469,9 +512,9 @@ Write each expression with a parameter on the left and a literal on the right. T
 operators are `==`, `!=`, `>`, `<`, `>=`, and `<=`. Strings and booleans support only `==` and `!=`.
 Required and detected parameters may appear in constraints.
 
-When you compile a manifest, FlowRs checks each constraint in every reachable profile. It holds
+FlowRs checks each constraint in every reachable profile during manifest validation. It holds
 declared defaults fixed and lets parameters without defaults range over their allowed values. If no
-assignment can satisfy a constraint, compilation rejects the manifest with exit code 78 and names
+assignment can satisfy a constraint, `flowrs check` rejects the manifest with exit code 78 and names
 the conflicting defaults. For example, a required `X` restricted to 1–2 always satisfies `X > 0`.
 If that condition requires `Y < 5`, a default of 10 for `Y` makes the manifest unsatisfiable.
 Changing `-p X=...` cannot make that default valid.
