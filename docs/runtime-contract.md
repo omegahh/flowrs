@@ -94,14 +94,23 @@ scratch unique to that step and item. It is inside `TMP_DIR` and follows the sam
 Scripts start in the directory from which `flowrs` was launched. Use the supplied directories for
 input, output, and scratch paths instead of relying on the current working directory.
 
+For `.sh` and `.bash`, FlowRs runs `bash`. For `.py`, it runs `python3`. For `.R` and `.r`,
+it runs `Rscript`. These names resolve through the unit's `PATH`. Options in an interpreted
+file's shebang are ignored. Other files are launched directly and need executable permission.
+An executable script launched directly also needs a working shebang. `flowrs check` checks
+file presence and may report missing direct programs as buildable when a `Makefile` exists.
+Verify permissions, interpreter availability, and actual launch with a fixture run.
+
 In the manifest, declare scalar outputs below `${OUT_DIR}` and scattered outputs below `${ITEM_OUT}`.
 The directory itself is not an output. `TMP_DIR` and `ITEM_TMP` hold temporary files, so they cannot
-be declared outputs. Every cached step must declare at least one output. FlowRs rejects unknown or
-additional variables, reserved first path segments under `OUT_DIR`, and `.` or `..` path components.
-Distinct scalar steps cannot overlap under `${OUT_DIR}`; distinct scattered steps over the same
-collection cannot overlap under `${ITEM_OUT}`. One uncached step may declare overlapping paths of
-its own, but a cached step's outputs must not overlap because cache transport processes each
-declaration independently.
+be declared outputs. Before each execution attempt, FlowRs removes declared output paths and
+recursively removes declared directories. Retries clear outputs from the prior attempt. A final
+failed attempt can leave partial files at declared paths. Every cached step must declare at least
+one output. FlowRs rejects unknown or additional variables,
+reserved first path segments under `OUT_DIR`, and `.` or `..` path components. Distinct scalar steps
+cannot overlap under `${OUT_DIR}`; distinct scattered steps over the same collection cannot overlap
+under `${ITEM_OUT}`. One uncached step may declare overlapping paths of its own, but a cached step's
+outputs must not overlap because cache transport processes each declaration independently.
 See the [step reference](manifest-reference.md#stepsname--the-unit-of-work).
 
 The pipeline's `bin/` precedes the existing `PATH`. Python's module path includes
