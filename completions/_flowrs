@@ -40,8 +40,8 @@ _arguments "${_arguments_options[@]}" : \
 '--work-dir=[Results and shared cache directory]:DIR:_files' \
 '-t+[Run ID; outputs under WORK_DIR/ID]:ID:_default' \
 '--task-id=[Run ID; outputs under WORK_DIR/ID]:ID:_default' \
-'-c+[Parameters from JSON, TOML, or KEY=VALUE]:FILE:_default' \
-'--config=[Parameters from JSON, TOML, or KEY=VALUE]:FILE:_default' \
+'-c+[Flat scalar parameters from a .toml file]:FILE:_default' \
+'--config=[Flat scalar parameters from a .toml file]:FILE:_default' \
 '*-p+[Set a parameter (repeatable; overrides -c)]:KEY=VALUE:_default' \
 '*--param=[Set a parameter (repeatable; overrides -c)]:KEY=VALUE:_default' \
 '-@+[Thread budget (default\: min_threads or CPU count)]:N:_default' \
@@ -54,7 +54,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--skip-steps=[Skip the listed steps]:STEP:_default' \
 '--max-in-flight=[Concurrent items per scatter step (within -@)]:N:_default' \
 '--tmp-dir=[Temporary directory (default\: OUT_DIR/tmp)]:PATH:_files' \
-'(-s --start-step -e --end-step -k --skip-steps)--resume[Continue a recorded run using the same -w and -t]' \
+'(-s --start-step -e --end-step -k --skip-steps)--resume[Continue a run using completed work]' \
 '--keep-tmp[Keep temporary files after the run]' \
 '-q[Suppress all output except errors]' \
 '--quiet[Suppress all output except errors]' \
@@ -79,10 +79,9 @@ _arguments "${_arguments_options[@]}" : \
 ':name -- Pipeline name, also the directory created for it:_default' \
 && ret=0
 ;;
-(compile)
+(check)
 _arguments "${_arguments_options[@]}" : \
-'-o+[Bundle the pipeline into this .flowpkg file]:FILE:_files' \
-'--output=[Bundle the pipeline into this .flowpkg file]:FILE:_files' \
+'--compile=[Build with make clean and make if a Makefile exists, then write a plaintext .flowpkg]:FILE:_files' \
 '--author=[Record this author in the package metadata]:NAME:_default' \
 '--json[Emit the diagnostics envelope as JSON on stdout]' \
 '-q[Suppress all output except errors]' \
@@ -91,7 +90,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--verbose[Print per-step detail; repeat for more (-vv); -q wins]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
-':pipeline_dir -- Pipeline directory to compile and validate:_files' \
+':pipeline -- Source directory containing manifest.toml:_files' \
 && ret=0
 ;;
 (registry)
@@ -293,7 +292,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(compile)
+(check)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -371,7 +370,7 @@ _flowrs_commands() {
     local commands; commands=(
 'run:Execute a pipeline' \
 'create:Scaffold a new pipeline in a directory of its own' \
-'compile:Validate a pipeline and optionally create a plaintext .flowpkg' \
+'check:Check a source directory and optionally build a plaintext .flowpkg' \
 'registry:Add, remove, and list named pipelines' \
 'inspect:Show a pipeline'\''s steps, parameters, constraints, errors, and hooks' \
 'identity:Create or inspect the customer proof-of-possession identity' \
@@ -379,10 +378,10 @@ _flowrs_commands() {
     )
     _describe -t commands 'flowrs commands' commands "$@"
 }
-(( $+functions[_flowrs__subcmd__compile_commands] )) ||
-_flowrs__subcmd__compile_commands() {
+(( $+functions[_flowrs__subcmd__check_commands] )) ||
+_flowrs__subcmd__check_commands() {
     local commands; commands=()
-    _describe -t commands 'flowrs compile commands' commands "$@"
+    _describe -t commands 'flowrs check commands' commands "$@"
 }
 (( $+functions[_flowrs__subcmd__create_commands] )) ||
 _flowrs__subcmd__create_commands() {
@@ -394,7 +393,7 @@ _flowrs__subcmd__help_commands() {
     local commands; commands=(
 'run:Execute a pipeline' \
 'create:Scaffold a new pipeline in a directory of its own' \
-'compile:Validate a pipeline and optionally create a plaintext .flowpkg' \
+'check:Check a source directory and optionally build a plaintext .flowpkg' \
 'registry:Add, remove, and list named pipelines' \
 'inspect:Show a pipeline'\''s steps, parameters, constraints, errors, and hooks' \
 'identity:Create or inspect the customer proof-of-possession identity' \
@@ -402,10 +401,10 @@ _flowrs__subcmd__help_commands() {
     )
     _describe -t commands 'flowrs help commands' commands "$@"
 }
-(( $+functions[_flowrs__subcmd__help__subcmd__compile_commands] )) ||
-_flowrs__subcmd__help__subcmd__compile_commands() {
+(( $+functions[_flowrs__subcmd__help__subcmd__check_commands] )) ||
+_flowrs__subcmd__help__subcmd__check_commands() {
     local commands; commands=()
-    _describe -t commands 'flowrs help compile commands' commands "$@"
+    _describe -t commands 'flowrs help check commands' commands "$@"
 }
 (( $+functions[_flowrs__subcmd__help__subcmd__create_commands] )) ||
 _flowrs__subcmd__help__subcmd__create_commands() {
