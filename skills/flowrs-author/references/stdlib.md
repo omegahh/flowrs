@@ -27,7 +27,7 @@ FlowRs supplies the following variables to steps, detectors, and hooks:
 | FLOWRS_PIPELINE_VERSION | Pipeline version from pipeline.version |
 | FLOWRS_UNIT | Unit name |
 | FLOWRS_UNIT_KIND | step, hook, or detector |
-| THREADS | Threads granted to a step or detector; hooks receive 1 without holding a permit |
+| THREADS | Threads granted to a step or detector; hooks receive 1, outside the run thread budget |
 | FLOWRS_VERBOSITY | 0 through 3, from -q, normal, -v, and -vv |
 | FLOWRS_ERROR_MAP | JSON map from declared and reportable built-in names to exit codes |
 
@@ -35,7 +35,7 @@ Use FLOWRS_PIPELINE_NAME and FLOWRS_PIPELINE_VERSION for pipeline identity in re
 hook side effects. They preserve the manifest values, replace inherited environment values, and are
 available before parameter resolution in detectors and on_start hooks too.
 
-Before starting a unit, the engine sets OMP_NUM_THREADS, OMP_THREAD_LIMIT,
+Before starting a unit, FlowRs sets OMP_NUM_THREADS, OMP_THREAD_LIMIT,
 OPENBLAS_NUM_THREADS, MKL_NUM_THREADS, BLIS_NUM_THREADS, VECLIB_MAXIMUM_THREADS,
 NUMEXPR_NUM_THREADS, NUMEXPR_MAX_THREADS, RAYON_NUM_THREADS, and POLARS_MAX_THREADS to THREADS.
 It sets OMP_DYNAMIC and MKL_DYNAMIC to FALSE. These replace inherited values and apply before
@@ -65,8 +65,8 @@ when they do not apply. `PATH` and language search paths put pipeline tools and 
 For a domain setting such as `[params.min_score]`, read `MIN_SCORE` in the step. FlowRs resolves
 every declared parameter before steps run and records the values in `status.json.params`. Keep
 defaults and accepted ranges in the manifest so the script sees what the runner inspected.
-Use engine variables such as `INPUT_DIR` and `THREADS` directly. A declaration such as
-`[params.threads]` collides with `THREADS` at compile time. See [parameter names](manifest.md#parameter-names).
+Use FlowRs-provided variables such as `INPUT_DIR` and `THREADS` directly. A declaration such as
+`flowrs check` rejects `[params.threads]` because it collides with `THREADS`. See [parameter names](manifest.md#parameter-names).
 
 Scripts start in the directory where the runner invoked FlowRs. Resolve input paths using the base
 documented in the pipeline README, such as `INPUT_DIR` for a path in a sample table. Put scratch
@@ -157,14 +157,19 @@ The helper supplies the timestamp. Do not print `PARAM` lines directly.
 FlowRs trims whitespace around the reported value before type conversion and preserves whitespace
 inside it. Detector answers are one-line values.
 
-Use report_param in Bash, Logger().report_param in Python, report_param in R, and
-`log.report_param("NAME", "value")` on a `flowrs::Logger` in C++. One detector may answer several named parameters. Answer each parameter
-once. Stdout is not read for values. A duplicate or invalid answer fails resolution. A detector that
-reports nothing uses the parameter's declared default when one exists; without a default, resolution fails.
+Use `report_param` in Bash and R, `Logger().report_param` in Python, and
+`log.report_param("NAME", "value")` on a `flowrs::Logger` in C++. Stdout is not read for values.
+A shared detector runs once if any of its parameters still needs a value. Report each parameter
+that names the script once. FlowRs ignores answers for supplied or resumed parameters. It warns
+and ignores malformed reports and answers for unrelated or undeclared parameters.
+Keep the report count within the number of parameters naming the script. After eight extra
+reports FlowRs warns and logs any further answers without using them.
 
-Explicit or resumed values bypass detection for that parameter; a script shared by other unsupplied
-parameters may still run. Nonzero exits and timeouts fail even with a base default. A detector result is
-validated against type, enum, and bounds before any step starts. These detector failures exit 78.
+FlowRs checks requested answers against the declared type, enum, bounds, and increment before steps start.
+If a successful detector omits a requested answer, FlowRs warns and uses the base default if
+available. A missing answer without a default, a duplicate or invalid requested answer, a nonzero
+exit, or a timeout fails the run with exit 78. Check `logs/detectors/` for the transcript.
+Set `detector_timeout` in `[pipeline]` to change the 60-second limit per script.
 
 ## Hooks
 
@@ -175,7 +180,7 @@ receive that same settled snapshot. `on_error` follows the failure's timing: det
 the settled snapshot before final resolution, while step failures see the complete resolved
 parameter set. Later hooks use the complete resolved set when resolution succeeded.
 If parameter preparation fails, `on_start` and `on_failure` receive no declared parameters.
-Outcome variables depend on the hook phase:
+Outcome variables depend on which hook runs:
 
 | Variable | Supplied to |
 | --- | --- |
@@ -185,21 +190,20 @@ Outcome variables depend on the hook phase:
 | CANCELLED | on_failure as 1 when a signal or lease loss cancelled the run |
 | CANCELLED_BY | on_failure with the signal number or `LEASE_LOSS` |
 
-These hook outcome names are reserved parameter names. Only the current phase supplies their values;
+These hook outcome names are reserved parameter names. Only the matching hook receives each value;
 absent fields are not inherited from the invoking environment.
 
-Hooks do not hold thread permits. Use them for author-defined side effects such as notifications,
-audit records, metrics, or external cleanup; do not use one to prepare files another step needs.
-Each on_error.CODE list is admitted once per invocation, including resumed runs, and error batches
-run one at a time. Repeated failures do not retry a batch whose hook failed or could not launch.
-Hook failure does not change the run result. Cancellation does not trigger a new on_error hook;
-admitted hooks, including queued error batches, are allowed to finish. The invocation waits for them
-before its final summary and scratch cleanup; each script has a five-minute timeout once it starts.
+Hooks do not use the run's thread budget. Use them for side effects such as notifications, audit records,
+metrics, or external cleanup; do not use one to prepare files another step needs. FlowRs runs each
+`on_error.CODE` list once per invocation, including resumed runs, on the first terminal failure with
+that code after retries, including allowed failures. Lists run one at a time. Repeated failures do not rerun a list whose hook failed or could not
+launch. Hook failure does not change the run result. Cancellation does not trigger a new `on_error`
+list. Lists already queued when cancellation starts are allowed to finish before the run summary and
+scratch cleanup. Each script has a five-minute timeout once it starts.
 The hook owns its operation and should exit nonzero when it fails. FlowRs launches the hook,
 captures its output, records exit 0 as completed and a nonzero exit as failed, and reports a warning.
-A wrapper that catches an internal
-error and returns 0 is recorded as completed. Missing scripts have skipped records; process launch
-failures only warn. Use a regular or teardown step when the work must produce pipeline inputs or its
+A hook that catches a failure and returns 0 is recorded as completed. Missing scripts have skipped
+records; process launch failures only warn. Use a regular or teardown step when the work must produce pipeline inputs or its
 failure must fail the run.
 
 ## Configuration
@@ -232,7 +236,8 @@ Context path attributes are snapshots from from_env().
 Use require_file, require_dir, require_var, require_command, and require_nonempty. R also provides
 require_package.
 Pass the value and a description in Bash, Python, and R. In C++, pass a Logger first:
-`flowrs::require_file(log, path, "input file")`. `require_var` takes an environment variable name.
+`flowrs::require_file(log, path, "input file")`. `require_var` takes an environment variable name
+and leaves its value out of logs.
 The common resource helpers report `MISSING_INPUT` for missing files, directories, variables, or
 empty required files. `require_command` reports `COMMAND_NOT_FOUND`. R's `require_package` uses a
 plain message and exits 1.
@@ -262,6 +267,23 @@ Discard output with `run --log /dev/null -- COMMAND ARG...` in Bash or `log_file
 Python, R, or C++. Tolerate a failure explicitly with `run ... || true` in Bash or `check=False`
 in Python, R, or C++.
 
+`run` and `run_sh` normally write arguments to wrapper messages, even when console verbosity hides
+those messages. Use the same option on either helper when those arguments or the shell source
+contain sensitive values. The wrapper then shows only the executable in its debug and failure
+messages.
+
+| Language | Omit arguments from wrapper messages |
+| --- | --- |
+| Bash | `run --no-log-args -- COMMAND ARG...` |
+| Python | `run(argv, log_args=False)` |
+| R | `run(argv, log_args = FALSE)` |
+| C++ | `flowrs::run(log, argv, "", true, flowrs::CommandLogging::ExecutableOnly)` |
+
+The arguments still reach the command. Check child output, shell tracing, and process listings
+separately for exposure. Prefer environment variables, standard input, or credential files when
+the tool accepts them. Keep credentials out of FlowRs parameters because `status.json` records
+accepted values.
+
 ## Sequence And Files
 
 The common health and probe helpers exist in Bash, Python, R, and C++, but sequence and file helpers differ.
@@ -278,9 +300,9 @@ All four languages provide `read_head`, `looks_like_gzip`, `is_double_gzipped`,
 `sniff_line_ending`, `sniff_encoding`, `looks_like_fastq`, and `looks_like_fasta`.
 Python, R, and C++ also provide `read_lines`. Input-health helpers are listed below.
 
-FlowRs streams each unit's stdout and stderr to its combined log. The engine retains at most a
-64 KiB prefix of one stderr line for tag parsing and excerpts; oversized lines stay in the log but
-cannot be interpreted as detector claims.
+FlowRs streams each unit's stdout and stderr to its combined log. It reads at most the first 64 KiB
+of a stderr line when looking for tags. Longer lines remain in the log and cannot supply detector
+values.
 `timestr` and `elapsed_time` are available everywhere. Use `benchmark` in Bash or R,
 `Logger.benchmark` in Python, and `flowrs::Benchmark` in C++.
 
@@ -322,14 +344,17 @@ deeply. A file ending before the requested count is healthy; an incomplete recor
 ## Outputs And Scatter
 
 Give each result one producer. Write the exact path declared in `outputs` below `OUT_DIR` for a
-scalar step or `ITEM_OUT` for a scattered step. FlowRs clears these paths before each execution
-attempt and checks that they exist after exit 0. Check any stronger promise in the producing
-script, e.g. a required column in a report or a nonempty file when zero records would be an error.
-Downstream steps should read upstream outputs and write their own results. Editing an upstream file
-in place can change the hard-linked copy in the cache.
+scalar step or `ITEM_OUT` for a scattered step. FlowRs removes these paths before each execution
+attempt, recursively removing declared directories. Retries repeat this cleanup, which discards
+partial outputs from the prior attempt. FlowRs checks that declared paths exist after exit 0. Check
+any stronger promise in the producing script, such as a required report column or a nonempty file
+when zero records would be an error. A final failed attempt can leave partial files at declared
+paths, so downstream steps should rely on step success rather than path existence alone. Treat
+upstream outputs as read-only. Editing a hard-linked file in place changes the shared cache data.
+Copy a file to a separate path before editing it, and write downstream results to their own paths.
 
 Read each scattered item's columns from the JSON object at `FLOWRS_ITEM_FILE`. Source fields
-are top-level strings, including serialized JSON text for nested values. The engine supplies
+are top-level strings, including serialized JSON text for nested values. FlowRs supplies
 `id`, `index` (zero-based integer), and `key` even if the source uses those names. Use
 `FLOWRS_ITEM_ID` to label results and `ITEM_OUT` to locate them.
 Every step over the same item shares that directory, so give each producer a distinct result path.
@@ -337,5 +362,7 @@ Every step over the same item shares that directory, so give each producer a dis
 For a gather, load the JSON object at `FLOWRS_GATHER_MANIFEST` and iterate its `items` array.
 Each entry gives the producer `step`, item `id`, `index`, `item_out` directory, and `status_file`.
 Join `item_out` with the producer's documented output name. The manifest describes expected
-instances before work starts. If your trigger rule accepts failed items, read their recorded
-outcomes from the `status_file` path to decide which results to consume.
+instances before work starts. Read the `steps[step].items` list at `status_file` and match the
+item's `id` to check the recorded outcome before consuming a result. Every `status_file` points
+to the current run's `status.json`. A gather counts each producer item in its trigger rule.
+An `all_done` gather should handle failed items even when they produced no files.
