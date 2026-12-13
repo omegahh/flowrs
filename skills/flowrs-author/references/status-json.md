@@ -32,43 +32,46 @@ For an ordered failure-triage procedure, see [Troubleshooting FlowRs pipelines](
 | started_at | string | RFC 3339 start time |
 | finished_at | string, absent | RFC 3339 finish time |
 | detectors | object, absent | Available successful detected values grouped by unit name |
-| params | object, absent | Accepted parameter set: uppercase names mapped to string values |
+| params | object, absent | Accepted parameter values, stored in plain text as uppercase names mapped to strings. A [failed resume](#failure-and-resume) can retain the prior set. |
 | profile | string, absent | Selected profile category |
 | slice | object, absent | Recorded `-s`/`-e` selection, with optional `start_step` and `end_step` strings |
+| skip_steps | array of strings, absent | Logical step names explicitly skipped with `-k` |
 | lifecycle_hooks | object, absent | Hook execution records |
 | steps | object | Step and scattered-instance records keyed by step or step/item key |
-| version_fingerprint | object, absent | engine_version and pipeline_version used for resume |
+| version_fingerprint | object, absent | FlowRs and pipeline versions used for resume checks (`engine_version`, `pipeline_version`) |
 | input_fingerprint | string, absent | Stat fingerprint of the tracked inputs used for cache and resume |
 | collections | object, absent | Parsed collection digests keyed by collection name |
 | failure | object, absent | Run-level failure with code and message, often during setup |
 | stop_cause | string, absent | Signal name such as `SIGINT`, or `LEASE_LOSS` |
-| cache_bindings | object, absent | Adopted cache marker paths mapped to identity hashes |
-| cache_observations | object, absent | Observed cache marker paths mapped to objects with `cache_key` and `generation` |
+| cache_bindings | object, absent | Cache completion-record paths mapped to the identity hashes used by this run |
+| cache_observations | object, absent | Cache entries checked by this run, including their cache key and recorded generation |
 
-Read the top-level status to decide whether the run succeeded. A completed run can coexist with
-failed step rows: each failure must have transferred responsibility to a direct depends_on handler
-using one_failed or all_failed in the same phase. Main-DAG handlers cannot handle teardown failures,
-and teardown handlers cannot handle main-DAG failures. A failed handler must itself be handled;
-skipped, cached, and cancelled handlers do not count. Gather-only edges and all other trigger rules
-do not handle failures. Handled teardown failures remain in the step records.
+Parameter values are written in plain text to `status.json`. Treat the run output directory as
+containing those values, and keep credentials out of parameters unless you protect that directory
+accordingly.
+
+Read the top-level `status` to decide whether the run succeeded. A completed run can contain
+failed steps with `allow_failure: true`. These executions retain their failure details and count as
+failed for downstream trigger rules. A required failure in the main DAG determines the exit code
+in settlement order. Otherwise, the first failed required teardown step in step-name order
+supplies the exit code. Terminal hooks follow the run outcome. Allowed failures still trigger
+`on_error` for their resolved error codes.
 
 An externally cancelled run finalizes as failed and sets `stop_cause`. Lease loss also records its
-renewal failure in `failure`. An internal scheduler error stops unfinished work too. Running step
-rows become `cancelled`, and pending rows become `skipped` with `skip_reason: "cancelled"`; the run
-is `failed` with the scheduler error in `failure`, and this path does not set `stop_cause`. Step
-failure rows retain their status, exit code, and error details after handling; failure records an
-error reported by the run layer, including setup failures. An unhandled main-DAG failure takes
-precedence. With no such failure, the first unhandled teardown failure in step-name order supplies
-the exit code. Terminal hooks follow the final run outcome; on_error still reports resolved errors
-even when later handled.
+renewal failure in `failure`. If FlowRs encounters an error while coordinating a run, unfinished
+work stops. Running step rows become `cancelled`, and pending rows become `skipped` with
+`skip_reason: "cancelled"`. The run is `failed` with the FlowRs error in `failure`, and this path
+does not set `stop_cause`. The top-level `failure` field records errors reported by FlowRs,
+including setup failures.
 
 An empty params object means the run accepted a parameter set with no parameters. An absent
 params field means no resolved set was accepted; it cannot supply a resume baseline.
 
 A present slice records the endpoints used to select the run. Resume applies those endpoints to the
 current manifest, so new steps inside the range participate and steps outside it remain excluded.
-If a recorded endpoint was removed, resume is refused. An absent slice means the run used the full
-manifest.
+An absent slice means there were no `-s` or `-e` bounds. Resume reapplies `skip_steps` to the whole
+named step, including new scatter items. An absent `skip_steps` means there were no explicit
+exclusions. Resume is refused if a recorded endpoint or excluded step was removed.
 
 ## Step Status
 
@@ -87,25 +90,40 @@ Each value in steps has:
 | skip_reason | string, absent | user, resume, filtered, cancelled, or fail_fast |
 | resolved_error | object, absent | Error definition resolved from the exit code |
 | teardown | boolean, absent | Present and true for a teardown step |
+| allow_failure | boolean, absent | Present and true when the step may fail without failing the run. Also applies to batch and item rows. |
 | collection | string, absent | Collection for a scattered step or item |
 | item_id | string, absent | Original collection item id for an item row |
 | items | array, absent | Aggregate scattered-step item summaries |
 
-cached means outputs exist and were reused. skipped means no process ran; inspect skip_reason.
-`cancelled` can reflect an external cancellation or unfinished work stopped by an internal scheduler
-error. `skip_reason: "cancelled"` can likewise describe pending work stopped by either cause.
-The filtered, cancelled, and fail_fast reasons do not imply outputs exist. The user reason assumes
-outputs are available without verifying them; resume preserves the skip decision, but does not count
-that step as a retained completed result. This is not a fresh output check.
-Completed uncached work is retained on resume when it declares no outputs or all declared output
-paths still exist. Resume checks path existence, not output contents.
+`cached` means outputs were reused. For a `skipped` execution, inspect `skip_reason`.
+If a step could not launch, its row can have `status: "failed"` and `error` without
+`exit_code` or `resolved_error`. Read the error and FlowRs stderr. A failed launch has no
+resolved code to trigger `on_error`.
+
+When present, `resolved_error.retryable` tells you whether the failure can use the step's retry budget. It can
+be true even with zero retries configured or no retries left. Read `attempts` for the actual count
+when a step ran more than once.
+`cancelled` can reflect an external cancellation or unfinished work stopped after a FlowRs error.
+`skip_reason: "cancelled"` can likewise describe pending work stopped by either cause.
+
+The `filtered`, `cancelled`, and `fail_fast` reasons do not imply outputs exist. The `user`
+reason assumes the caller supplied any required files. The `resume` reason means FlowRs
+retained completed work. It checks declared paths for existence without checking file contents.
+See [Resume](running.md#resume) for the full eligibility rules.
 
 ## Scattered Steps
 
 A scattered step has one aggregate row keyed by its logical step name and one item row per item.
 The aggregate row has collection and items, and no item_id. Each item row has item_id and
 collection. The items array preserves collection-file order. Its optional fields include exit_code and
-skip_reason (user, resume, filtered, cancelled, or fail_fast). A completed item can look like:
+skip_reason (user, resume, filtered, cancelled, or fail_fast).
+
+For a step skipped with `-k`, the batch row says `skipped` and omits `skip_reason`. Check
+`skip_steps` for the logical step name. Each item row and its entry in `items` carry
+`skip_reason: "user"`. The aggregate carries `skip_reason: "resume"` only when every item
+was retained by resume.
+
+Here is a completed item.
 
 ~~~json
 {
@@ -145,8 +163,9 @@ script share a record.
 ## Hook Records
 
 lifecycle_hooks contains on_start, on_success, on_failure, and on_error maps/lists when hooks ran.
-on_error is keyed by error code and records one admitted script batch per code in this invocation.
-Repeated item failures remain in the item rows and do not add duplicate hook executions.
+on_error is keyed by error code and records the configured scripts run for the first occurrence of
+each code in this invocation. Repeated item failures remain in the item rows and do not add duplicate
+hook executions.
 Hook status reflects the process exit code: exit 0 is `completed`, and a nonzero exit is `failed`.
 FlowRs captures hook output and records the status. Each hook execution records:
 
@@ -170,14 +189,20 @@ failure can describe a setup failure:
 {"code": "missing_required_param", "message": "Parameter 'SAMPLE' has no value"}
 ~~~
 
-version_fingerprint contains the version strings recorded for this invocation:
+version_fingerprint contains the FlowRs and pipeline version strings recorded for this invocation:
 
 ~~~json
-{"engine_version": "<engine-version>", "pipeline_version": "<pipeline-version>"}
+{"engine_version": "<flowrs-version>", "pipeline_version": "<pipeline-version>"}
 ~~~
 
-Resume compares input_fingerprint and collections to report drift. The new record describes this
-invocation. A step skipped by resume can retain an output produced under earlier values.
+During resume setup, FlowRs copies the previous `params`, `input_fingerprint`, and
+`collections` into a provisional record. An insufficient thread budget or a detector failure
+can leave those values in a failed record with a new `started_at`. Check `failure` and stderr,
+then repeat any intended overrides on the next resume. For example, if setup failed after
+you supplied `-p mode=correct`, supply it again after fixing the setup error.
+
+Once execution planning succeeds, the record carries the current values. A step skipped by
+resume can still retain an output produced under earlier values.
 
 ## Consumer Rules
 
