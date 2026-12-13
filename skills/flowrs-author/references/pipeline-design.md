@@ -13,7 +13,7 @@ examples as you implement the pipeline. Tell a new runner what the pipeline prod
 or versions it needs, how to invoke it, and where to find and interpret the outputs. When sharing a
 `.flowpkg`, supply the README alongside it so its data preparation instructions reach the runner.
 
-Give `README.md` a literal `## Inputs` heading. With `[pipeline.input]` declared, compile warns
+Give `README.md` a literal `## Inputs` heading. With `[pipeline.input]` declared, `flowrs check` warns
 when the heading is missing. It checks only the heading. Use a directory layout or example row to
 explain required and optional files, formats, path bases, and relationships. Include conventions
 such as units, ordering, compression, or symlink targets when they affect what the runner supplies.
@@ -78,7 +78,7 @@ cache_key = ["min_chars"]
 
 FlowRs checks the collection structure and item IDs. It resolves the parameter before launching a
 step and supplies `MIN_CHARS` to that process. The include patterns cover both the table and the
-files the code opens. One matching table satisfies the engine's minimum of one trackable file
+files the code opens. FlowRs requires at least one trackable file
 across the patterns. The meaning of `filename` belongs to the pipeline.
 
 Create `line-counts/steps/count.py` with the following code.
@@ -120,10 +120,10 @@ mkdir -p input/texts
 printf 'document\tfilename\nwest\twest notes.txt\neast\teast.txt\n' > input/documents.tsv
 printf 'map\n\n atlas \n' > 'input/texts/west notes.txt'
 touch input/texts/east.txt
-flowrs compile line-counts --json
-flowrs inspect line-counts -i input
-flowrs inspect line-counts --check-environment
-flowrs run line-counts -i input -w work -t first
+flowrs check ./line-counts --json
+flowrs inspect ./line-counts -i input
+flowrs inspect ./line-counts --check-environment
+flowrs run ./line-counts -i input -w work -t first
 cat work/first/items/documents/{west,east}/count.txt
 ```
 
@@ -148,7 +148,7 @@ testing cache reuse. A path parameter identifies a location, and a file can chan
   the manifest and scripts.
 - Every persistent output has a clear producer and a stable path. Temporary files use the scratch
   roots, and downstream steps leave upstream outputs intact.
-- Input tracking and each cached step's `cache_key` cover all mutable values that can change its
-  result. Scripts pass `THREADS` to their tools and validate the files they consume.
+- Input tracking and each cached step's `cache_key` cover all inputs and parameters that can
+  change the result. Scripts pass `THREADS` to their tools and validate the files they consume.
 - A representative valid fixture produces the documented content. A meaningful invalid fixture
   produces a useful error in the expected step or item record, with a log that explains the cause.
