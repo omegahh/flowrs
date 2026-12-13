@@ -33,12 +33,13 @@ flowrs run <PIPELINE> -i <INPUT_DIR> -w <WORK_DIR> [-t <TASK_ID>]
 publisher. A `protected` package requires publisher-provided access on this machine. A `packaged`
 file needs no access setup. For access refusals, contact the publisher and see
 [exit codes 77 and 79](exit-codes.md). The input directory must exist and allow read and search
-access. FlowRs creates the work directory after validation when it is absent. Use `-t` to keep
-several runs in one work directory, with a separate output directory for each task.
+access. FlowRs can create the work directory if its parent exists and is writable. Use `-t` for every
+run that shares a work directory. Give a run without `-t` a dedicated work directory so its
+outputs cannot replace another task's directory.
 
-Keep the work directory outside the input directory. By default, FlowRs fingerprints the whole
-input tree, so writing run outputs into it can change cache identities and trigger resume warnings.
-If the pipeline declares input include patterns, only matching files are fingerprinted.
+Keep the work directory and any custom `--tmp-dir` separate from the input tree. Run writes can
+overwrite inputs or change the input fingerprint. FlowRs fingerprints the whole input tree by
+default, or only matching files when the pipeline declares input include patterns.
 
 For parameter and run control details, see [Running a pipeline](running.md). Before a run, check
 that the pipeline's requirements are available:
@@ -65,13 +66,18 @@ Start with the console summary. Use `status.json` for details and automation. It
 that do not apply are omitted. `params` maps uppercase environment names to final string values. It
 is an empty object when the run has no parameters, and absent when no parameter set was accepted.
 
-Each step records its status, timing, exit code, and failure or skip reason. A scattered step also
-lists its items. Read the step's log when you need its command output. Cached or skipped work may
-have no new log. A run refused before setup can leave no record.
+Each step records its status and any available timing, exit code, error or skip reason. A
+scattered step also lists its items. If a program could not start, check the row's `error` and
+FlowRs stderr. There may be no process exit code or log output. Cached or skipped work may have
+no new log. A run refused before setup can leave no record.
 
-To continue a prior run, use the same work directory and task ID with `--resume`. FlowRs warns
-when changes affect the resumed run. Retained results can come from earlier inputs or parameter
-values. See [Resume](running.md#resume).
+When reusing a task directory, a refusal can also leave its previous record in place. Check the
+exit code and compare `started_at` with the invocation you ran. Wait for the FlowRs process to
+exit before treating hook records as final. A terminal run status can appear while hooks finish.
+
+To continue an interrupted or failed run, first confirm that the prior job has exited. Use the same
+work directory and task ID with `--resume`. FlowRs warns when changes affect the resumed run, and
+retained results can come from earlier inputs or parameter values. See [Resume](running.md#resume).
 
 ## Manage runs
 
