@@ -109,6 +109,22 @@ stderr capture. Bash uses `--log FILE`; Python, R, and C++ use `log_file`. Pytho
 propagate failures by default and accept `check=False` for status handling. Bash returns the
 command status, so `set -euo pipefail` propagates failures.
 
+The wrappers normally include arguments in their own command messages. These messages can reach
+unit logs even in a quiet run. Use the following options with `run` or `run_sh` to show only the
+executable in wrapper messages, including checked failures.
+
+| Language | Omit arguments from wrapper messages |
+| --- | --- |
+| Bash | `run --no-log-args -- COMMAND ARG...` |
+| Python | `run(argv, log_args=False)` |
+| R | `run(argv, log_args = FALSE)` |
+| C++ | `flowrs::run(log, argv, "", true, flowrs::CommandLogging::ExecutableOnly)` |
+
+For `run_sh`, this also omits the shell source. The command still receives the original arguments.
+Child output, shell tracing, and process listings can still expose them. When a tool supports it,
+pass credentials through an environment variable, standard input, or a credential file. Accepted
+FlowRs parameters are recorded in `status.json`, so keep credentials out of `[params]`.
+
 ## Validate required resources
 
 The table shows how each `require_*` helper reports a failed requirement. Reportable built-in names
@@ -124,6 +140,7 @@ are available in `status.json` and can be used as `on_error` keys.
 | `require_package(pkg, desc)` | R only, installed package is available | Plain message, exit 1 |
 
 In C++, pass the logger first, as in `flowrs::require_file(log, path, "input file")`.
+`require_var` logs the variable name without its value.
 
 ## Report a detected parameter
 
