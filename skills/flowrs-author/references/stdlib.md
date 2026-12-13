@@ -366,3 +366,21 @@ instances before work starts. Read the `steps[step].items` list at `status_file`
 item's `id` to check the recorded outcome before consuming a result. Every `status_file` points
 to the current run's `status.json`. A gather counts each producer item in its trigger rule.
 An `all_done` gather should handle failed items even when they produced no files.
+
+One `items` entry has this shape:
+
+~~~json
+{
+  "step": "measure",
+  "id": "S2",
+  "index": 0,
+  "item_out": "/work/items/samples/S2",
+  "status_file": "/work/status.json"
+}
+~~~
+
+Treat `item_out` and `status_file` as authoritative paths. In `status_file`, find the matching item
+under `steps[step].items` before reading its result. Both `completed` and `cached` items have
+successful outputs that a gather can consume. For an `all_done` partial summary, skip failed items
+or emit a failure row according to the README contract. A successful gather does not change the
+run's failed status when a producer item failed.
