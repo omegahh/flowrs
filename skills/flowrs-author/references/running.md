@@ -4,29 +4,31 @@
 
 - Commands
 - Create, check, and inspect
+- Plan before running
 - Run options
 - Step output behavior
 - Package access and slices
 - Resume, threads, scatter, and cache
-- Signals, scratch, packaging, and registry
+- Cancellation, scratch, packaging, and registry
 
 ## Commands
 
 Use the command that matches the operation:
 
-| Command | Operation |
-| --- | --- |
-| `flowrs create NAME` | Create a scaffold |
-| `flowrs create NAME --update` | Refresh FlowRs-provided scaffold files |
-| `flowrs check DIR` | Validate a source directory without executing code or writing files |
-| `flowrs check DIR --compile FILE.flowpkg` | Check, build if a Makefile exists, and write a plaintext package |
-| `flowrs inspect PIPELINE` | Show the manifest projection |
-| `flowrs inspect PIPELINE -i INPUT_DIR` | Reconcile declared inputs against a directory |
-| `flowrs inspect PIPELINE --check-environment` | Check declared host tools and libraries |
-| `flowrs registry add PATH [--name NAME]` | Register a directory or package |
-| `flowrs registry list [--detailed] [--json]` | List registered pipelines |
-| `flowrs registry remove NAME` | Remove a registration |
-| `flowrs run PIPELINE ...` | Execute a pipeline |
+| Command                                       | Operation                                                           |
+| --------------------------------------------- | ------------------------------------------------------------------- |
+| `flowrs create NAME`                          | Create a scaffold                                                   |
+| `flowrs create NAME --update`                 | Refresh FlowRs-provided scaffold files                              |
+| `flowrs check DIR`                            | Validate a source directory without executing code or writing files |
+| `flowrs check DIR --compile FILE.flowpkg`     | Check, build if a Makefile exists, and write a plaintext package    |
+| `flowrs inspect PIPELINE`                     | Show the manifest projection                                        |
+| `flowrs inspect PIPELINE -i INPUT_DIR`        | Reconcile declared inputs against a directory                       |
+| `flowrs inspect PIPELINE --check-environment` | Check declared host tools and libraries                             |
+| `flowrs plan PIPELINE ...`                    | Preview selection, parameters, inputs, and cache predictions        |
+| `flowrs registry add PATH [--name NAME]`      | Register a directory or package                                     |
+| `flowrs registry list [--detailed] [--json]`  | List registered pipelines                                           |
+| `flowrs registry remove NAME`                 | Remove a registration                                               |
+| `flowrs run PIPELINE ...`                     | Execute a pipeline                                                  |
 
 `PIPELINE` accepts a registered name, a directory, or a `.flowpkg` path. Use `./demo` for a local
 directory. A bare name checks the registry before the current directory, while an argument with
@@ -37,109 +39,138 @@ inspection, see [Exit codes and diagnostics](exit-codes.md#json-envelope).
 
 ## Create
 
-~~~bash
+```bash
 flowrs create demo -d "Example pipeline"
 flowrs create demo --update
-~~~
+```
 
 The scaffold includes the standard library and language configuration. `--update` refreshes
 FlowRs-provided files while preserving the manifest, steps, sources, and build files. Add
 executables under `steps/`, detectors under `bin/`, and hooks under `hooks/`.
 
-## Check And Inspect
+## Check and inspect
 
-~~~bash
+```bash
 flowrs check ./demo --json
 flowrs inspect ./demo
 flowrs inspect ./demo --json
 flowrs inspect ./demo --check-environment
-~~~
+```
 
 `flowrs check` takes a source directory. It validates the manifest, graph, parameter declarations,
 and declared files under `steps/`, `bin/` (detectors), and `hooks/` without running any code or
 writing files. Missing interpreted scripts (`.sh`, `.bash`, `.py`, `.R`, `.r`) are errors. A missing
 direct program is an error unless a `Makefile` exists. In that case the check emits a
 `buildable_program` warning and can exit 0. Build the program before attempting a source run.
+If a present Bash unit has no `stdlib/bash/flowrs.sh`, the check emits a `missing_bash_stdlib`
+warning. FlowRs helper functions will be unavailable, while plain Bash scripts remain valid.
 Test actual launch, including executable permissions, with a fixture.
 
 Use `flowrs inspect PIPELINE -i INPUT_DIR` on a representative fixture. It reports how many files
 and bytes enter the input fingerprint. With include patterns, the first match gets credit for each
-file. Compare the report with the README's `## Inputs` section and check untracked files for data
-your steps actually read. Run this text report separately from `--json` and `--check-environment`.
-Exercise the pipeline on the fixture to check its columns and contents.
+file. Add `--json` for fingerprint totals, per-pattern counts, untracked files, and ignored
+symlinks. The reconciliation JSON has a separate shape from the manifest projection. Compare the
+report with the README's `## Inputs` section and check untracked files for data your steps actually
+read. Reconciliation cannot be combined with `--check-environment`. It does not validate collection
+rows or referenced data files. Exercise the pipeline on the fixture to check its columns and contents.
 
-Inspect shows basic identity and source information first, then access details for a protected
-package, followed by pipeline settings, steps, parameters, constraints, errors, and hooks. Access
-details include the server and customer names, whether this machine is allowed, any remaining run
-quota, and the access expiry. Inspection remains available when the run quota is exhausted. A
-refusal preserves the basic information and ends with the error on stderr; send the publisher that
-error and package version.
+The JSON manifest projection includes pipeline settings, input patterns, collections, requirements,
+steps, parameters, constraints, errors, and hooks. Text mode shows identity and source first, then
+the manifest sections it renders. Protected packages also show access details, including the server
+and customer names, whether this machine is allowed, any remaining run quota, and the access expiry.
+Inspection remains available when the run quota is exhausted. A refusal preserves the basic
+information and ends with an error on stderr. Send the publisher that error and the package version.
 Use `-v` to include technical IDs and fingerprints.
 
 For ELF checks, install `readelf` (binutils) and put `ldconfig` on PATH. Inspection reads dependency
 metadata without executing pipeline binaries. It checks direct and transitive library presence,
-not symbol or version compatibility. `$ORIGIN` expands; `$LIB` and `$PLATFORM` do not, so paths
+not symbol or version compatibility. `$ORIGIN` expands. `$LIB` and `$PLATFORM` do not, so paths
 using those tokens can produce missing-library reports.
 
-| Command | Additional flags |
-| --- | --- |
-| `create` | `-d, --description TEXT`; `--update` |
-| `check` | `--json`, `--compile FILE.flowpkg`, `--author NAME` with `--compile` |
-| `inspect` | `-i, --input-dir DIR`; `--check-environment`; `--json` |
-| `registry add` | `--name NAME` |
-| `registry list` | `-d, --detailed`; `--json` |
+## Plan before running
+
+```bash
+flowrs plan ./demo -i input -w work --json
+flowrs plan ./demo -i input -w work -s analyze -e report -p mode=fast
+flowrs plan ./demo -i input -w work --resume --json
+```
+
+Use `plan` to review the selected graph and collection items, parameter values available without
+detectors, input reconciliation, and cache state. Planning creates no work directory or run claim,
+writes no `status.json`, and starts no detectors, hooks, or steps. Detector-dependent parameter
+values and cache predictions affected by them appear as unknown. Cache predictions reflect entries
+visible at planning time.
+
+Protected packages use the same release authorization path as a run. With `--resume`, the plan uses
+the recorded parameter baseline, selection, and skips, then identifies completed uncached results
+eligible for retention. A warning identifies an interrupted run. Unfinished work is planned against
+the current cache state. Success emits a plan projection. A refusal uses the shared diagnostic
+envelope.
+
+Read `selection.instances` and `selection.layers` for the main graph. When `selection.teardown`
+is present, its own instances and layers run after the main graph settles, including after a main
+step fails.
+
+| Command         | Additional flags                                                     |
+| --------------- | -------------------------------------------------------------------- |
+| `create`        | `-d, --description TEXT`, `--update`                                  |
+| `check`         | `--json`, `--compile FILE.flowpkg`, `--author NAME` with `--compile` |
+| `inspect`       | `-i, --input-dir DIR`, `--check-environment`, `--json`                |
+| `plan`          | `--json`, run selection and parameter options                         |
+| `registry add`  | `--name NAME`                                                        |
+| `registry list` | `-d, --detailed`, `--json`                                            |
 
 Use `-h, --help` on each command and `flowrs -V, --version` for the installed version.
 
 ## Run
 
-~~~text
+```text
 flowrs run PIPELINE -i INPUT_DIR -w WORK_DIR [options]
-~~~
+```
 
 Required flags:
 
-| Flag | Rule |
-| --- | --- |
-| `-i, --input-dir DIR` | Existing input directory with read and search (execute) permission |
-| `-w, --work-dir DIR` | Writable work directory. FlowRs can create it if the parent exists and is writable. |
+| Flag                  | Rule                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------- |
+| `-i, --input-dir DIR` | Existing input directory with read and search (execute) permission                  |
+| `-w, --work-dir DIR`  | Writable work directory. FlowRs can create it if the parent exists and is writable. |
 
 Identity and parameters:
 
-| Flag | Rule |
-| --- | --- |
-| `-t, --task-id ID` | Optional ID of 3–64 characters from `[A-Za-z0-9_-]`. Output goes to `WORK_DIR/ID/`. |
-| `-p, --param KEY=VALUE` | Repeatable override; overrides config |
-| `-c, --config FILE` | Flat `.toml` file with top-level scalar parameters |
+| Flag                    | Rule                                                                                |
+| ----------------------- | ----------------------------------------------------------------------------------- |
+| `-t, --task-id ID`      | Optional non-empty ID of up to 64 characters, using ASCII letters, digits, `_`, or `-`. Reserved IDs are listed below. Output goes to `WORK_DIR/ID/`. |
+| `-p, --param KEY=VALUE` | Repeatable override that takes precedence over config                               |
+| `-c, --config FILE`     | Flat `.toml` file with top-level scalar parameters                                  |
 
 Omit `-t` for a standalone run. To compare runs, choose distinct task IDs under a shared `-w`
-so matching cache entries can be reused. The IDs `logs`, `tmp`, `items`, `collections`, and
-`gather` are reserved. Keep the standalone run separate from that root because its declared
-outputs can replace task directories. Keep `-w` and any custom `--tmp-dir` separate from `-i`
-to protect inputs and keep run writes out of the input fingerprint.
+so matching cache entries can be reused. Within the allowed character set, `logs`, `tmp`, `items`,
+`collections`, and `gather` are reserved. Keep the standalone run separate from that root because
+its declared outputs can replace task directories. Keep `-w` and any custom `--tmp-dir` separate
+from `-i` to protect inputs and keep run writes out of the input fingerprint.
 
 Execution:
 
-| Flag | Rule |
-| --- | --- |
-| `-@, --threads N` | Whole thread budget; default is pipeline minimum or CPU count |
-| `--max-in-flight N` | Non-zero cap on concurrent items of one scattered step |
-| `-s, --start-step STEP` | Keep the chosen step and downstream steps |
-| `-e, --end-step STEP` | Keep the chosen step and upstream steps |
-| `-k, --skip-steps STEP...` | Skip named steps and treat their outputs as prepared |
-| `--resume` | Continue unfinished work or run new downstream steps in the same output directory |
-| `--tmp-dir PATH` | Absolute scratch base instead of OUT_DIR/tmp |
-| `--keep-tmp` | Retain scratch after success, failure, or handled cancellation |
+| Flag                       | Rule                                                                              |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `-@, --threads N`          | Whole thread budget. Defaults to the pipeline minimum or CPU count.                 |
+| `--max-in-flight N`        | Non-zero cap on concurrent items of one scattered step                            |
+| `-s, --start-step STEP`    | Keep the chosen step and downstream steps                                         |
+| `-e, --end-step STEP`      | Keep the chosen step and upstream steps                                           |
+| `-k, --skip-steps STEP...` | Skip named steps and treat their outputs as prepared                              |
+| `--resume`                 | Continue unfinished work or run new downstream steps in the same output directory |
+| `--tmp-dir PATH`           | Scratch base directory instead of `OUT_DIR/tmp`. Each run gets its own subdirectory. |
+| `--keep-tmp`               | Retain scratch after success, failure, or handled cancellation                    |
 
 Output flags are global:
 
-| Flag | Rule |
-| --- | --- |
-| `-q, --quiet` | Show errors, failures, and cancellation only |
-| `-v, --verbose` | Add debug lines; repeat as -vv for trace |
+| Flag            | Rule                                         |
+| --------------- | -------------------------------------------- |
+| `-q, --quiet`   | Show errors, failures, and cancellation only |
+| `-v, --verbose` | Add debug lines. Repeat as `-vv` for trace.  |
 
--q wins over -v. FlowRs locks a task's output directory while the run is active; do not run two
-processes against one task directory.
+`-q` takes precedence over `-v`. FlowRs locks a task's output directory while the run is active.
+Do not run two processes against the same task directory.
 
 ## Step outputs
 
@@ -155,19 +186,19 @@ After a process exits 0, every declared output must exist or the step fails with
 failed attempt can leave partial files at declared paths, so use the step status to decide whether
 they are valid results. Existence does not check file contents or other domain-specific requirements.
 
-## Package Access
+## Package access
 
 A supplied `.flowpkg` may need access configured by its publisher. If FlowRs reports an access
 failure or cannot open a package group, do not change the artifact or invent credentials. Send the
 publisher the exact error, package version, and exit code.
 
 Exit 79 or a message that no access is available means the current runner cannot use that package.
-If a message says a group could not be opened or decrypted, the access material did not authenticate
-that group, or the package may be incomplete. Pipeline edits cannot fix either cause; report the
-exact error and package version to the publisher.
+If a message says a group could not be opened or decrypted, the access material may not have
+authenticated that group, or the package may be incomplete. Pipeline edits will not resolve either
+cause. Report the exact error and package version to the publisher.
 
 When protected-release setup fails before steps start, exit 64 means local access configuration is
-missing or invalid; check `FLOWRS_RELEASE_SERVER`, `FLOWRS_RELEASE_CA`, and `FLOWRS_IDENTITY`.
+missing or invalid. Check `FLOWRS_RELEASE_SERVER`, `FLOWRS_RELEASE_CA`, and `FLOWRS_IDENTITY`.
 Exit 70 indicates a connection or server-response problem. Give the publisher or its support
 contact the exact error and correlation ID when one is present.
 
@@ -207,11 +238,11 @@ another host's processes and `--resume` can remove that host's task claim.
 
 Use the same pipeline and task directory. If the previous invocation omitted `-t`, omit it again.
 
-~~~bash
+```bash
 flowrs run PIPELINE -i INPUT_DIR -w WORK_DIR -t RUN_ID --resume
-~~~
+```
 
-### What Resume Compares
+### What resume compares
 
 The pipeline name must match and the prior `status.json` must contain accepted `params`. Resume
 reapplies the saved slice and `-k` exclusions to the current manifest. If an endpoint or excluded
@@ -230,13 +261,13 @@ Missing outputs cause the step and its dependents to be reconsidered.
 Cached steps check their current identities, conditional steps are reevaluated,
 and teardown runs again except for prior user skips. Interpret drift warnings as follows.
 
-| Changed value | Consequence |
-| --- | --- |
-| Input fingerprint | Retained steps keep outputs from the recorded inputs. Each cached step looks up a key for the current fingerprint. |
-| Parameter listed in `cache_key` | Eligible uncached results keep their old outputs. Cached steps restore a matching entry for the new value or execute. |
-| FlowRs or pipeline version | Eligible completed steps stay in place. A version bump alone preserves cache keys. |
-| Collection digest | Every cached item checks a new key for the whole batch. Eligible uncached items can keep their outputs. Gathers over changed batches are reevaluated. |
-| Resolved profile | Retained steps keep outputs from the previous profile. |
+| Changed value                   | Consequence                                                                                                                                           |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Input fingerprint               | Retained steps keep outputs from the recorded inputs. Each cached step looks up a key for the current fingerprint.                                    |
+| Parameter listed in `cache_key` | Eligible uncached results keep their old outputs. Cached steps restore a matching entry for the new value or execute.                                 |
+| FlowRs or pipeline version      | Eligible completed steps stay in place. A version bump alone preserves cache keys.                                                                    |
+| Collection digest               | Every cached item checks a new key for the whole batch. Eligible uncached items can keep their outputs. Gathers over changed batches are reevaluated. |
+| Resolved profile                | Retained steps keep outputs from the previous profile.                                                                                                |
 
 A downstream step can consume an older retained output. On a cache miss, results computed
 from retained inputs stay local. Use a new task when you need to avoid retaining prior step
@@ -246,34 +277,34 @@ If setup fails, repeat any intended `-p` and `-c` overrides on the next resume. 
 `started_at` can appear while `params`, `input_fingerprint`, and `collections` still describe
 the previous run. See [Failure and resume](status-json.md#failure-and-resume).
 
-## Threads And Scatter
+## Threads and scatter
 
--@ limits the total threads granted to running steps and detectors. A fixed threads = N
-execution receives N threads, reduced to the run budget if N exceeds it. FlowRs grants ready fixed
-thread requests when they fit, then divides the remaining capacity among ready `threads = "auto"`
-steps according to `threads_weight`. Each auto step receives at least one thread, and leftover
-threads go to the largest fractional shares. A fixed two-thread step beside one auto step under
--@ 8 receives two threads; the auto step receives six.
+`-@` limits the total threads granted to running steps and detectors. A fixed `threads = N`
+execution receives N threads, capped by the run budget. FlowRs grants ready fixed thread requests
+when they fit, then divides the remaining capacity among ready `threads = "auto"` steps according
+to `threads_weight`. Each auto step receives at least one thread. Any remaining threads go to the
+largest fractional shares. With `-@ 8`, a fixed two-thread step beside one auto step receives two
+threads, and the auto step receives six.
 
-Work that does not fit waits while smaller requests can start. Running allocations stay fixed
+Requests that do not fit wait while smaller requests may start. Running allocations stay fixed
 until completion releases capacity. These rules also apply to teardown. Detectors share capacity
-equally and refill as executions finish. Pass the supplied THREADS value to tools.
+equally, and new detectors can start as executions finish. Pass the supplied `THREADS` value to tools.
 
---max-in-flight counts items of one logical scattered step. It is a queue bound and does not
+`--max-in-flight` counts items of one logical scattered step. It is a queue bound and does not
 replace the thread budget. An auto scattered step divides one logical share among its eligible
-items; a fixed count applies per item. Effective concurrency is bounded by both. Items launch in
-collection file order. A scattered output belongs below ${ITEM_OUT}; scratch unique to one step and
-item belongs under ${ITEM_TMP}. A gather waits for the named scattered batches and reads
-${FLOWRS_GATHER_MANIFEST}.
+items. A fixed count applies to each item. Effective concurrency is bounded by both limits. Items
+launch in collection-file order. Scattered outputs belong below `${ITEM_OUT}`. Scratch unique to a
+step and item belongs under `${ITEM_TMP}`. A gather waits for the named scattered batches and reads
+`${FLOWRS_GATHER_MANIFEST}`.
 
 ## Cache
 
-~~~toml
+```toml
 [steps.align]
 cache = true
 cache_key = ["reference", "quality"]
 outputs = ["${OUT_DIR}/aligned.bam"]
-~~~
+```
 
 The cache identity includes the executable, tracked input metadata, resolved values of parameters
 listed in `cache_key`, output scope and paths, collection and item identity, and relevant upstream
@@ -282,9 +313,9 @@ are metadata. A gather also hashes the producer names in their declared order an
 collection digest. Renaming or reordering producers can invalidate the gather and its cached
 descendants.
 
-Cached scalar outputs must be below OUT_DIR; scattered outputs must be below ITEM_OUT.
-TMP_DIR and ITEM_TMP are scratch roots and cannot be declared outputs. Cache hits check that declared
-outputs exist, not their content.
+Cached scalar outputs must be below `${OUT_DIR}`. Scattered outputs must be below `${ITEM_OUT}`.
+`${TMP_DIR}` and `${ITEM_TMP}` are scratch roots and cannot be declared outputs. Cache hits check
+that declared outputs exist. They do not validate their contents.
 Input stat tracking uses relative paths, sizes, mtimes and regular-file symlink targets, ignoring
 common OS metadata files. By default the whole tree contributes, including directory names.
 `[pipeline.input].include` restricts tracking to matching files. Changes to unmatched files or
@@ -329,33 +360,16 @@ persistent downstream results to the downstream step's own output paths. Replaci
 original run path detaches it from the shared file, and a later cache hit can overwrite the
 replacement.
 
-## Signals And Scratch
+## Cancellation and scratch
 
-SIGINT, SIGTERM, SIGHUP, and SIGQUIT cancel a run and normally return 128 + signal_number. Running
-processes are killed as a group. Cancellation during scheduling skips unstarted steps with reason
-cancelled; earlier cancellation can leave them pending. Teardown steps do not start after
-cancellation. on_failure runs once the hook lifecycle has started; on_error does not run for cancellation.
-If a protected run loses its server authorization lease, `status.json` records `stop_cause` as
-`LEASE_LOSS`, with the renewal error in `failure`. An earlier required step failure keeps its
-exit code. Otherwise lease loss returns 80 and signal cancellation returns 128 + signal number.
-Error-hook lists queued before cancellation still run, one list at a time, with a timeout per script
-once it starts. Repeated failures of the same code do not queue additional lists.
-A second signal exits without waiting for hooks or a final `status.json`.
+Ctrl-C or SIGTERM cancels a run. Running steps stop, unstarted steps do not run, and `on_failure`
+runs if the hook lifecycle has started. Cancellation does not trigger `on_error`. Read the run
+record and logs to see what completed. Use `--resume` after the prior FlowRs process has exited.
 
-Cache filesystem operations have a five-minute no-progress limit. After cancellation or timeout,
-FlowRs waits up to five seconds for an active operation to stop. If it remains stuck, FlowRs exits
-and leaves the task lock and scratch in place because removing them could interfere with the
-operation. `status.json` may be incomplete. Restore filesystem access, verify that the prior process
-has exited, then use `--resume` to recover the stale task lock. Kernel filesystem waits can delay
-process termination. A second signal can also leave the task lock and scratch when filesystem work
-is still active.
-SIGKILL, power loss, and machine reset cannot be handled.
+FlowRs removes temporary files after success, failure, or handled cancellation unless `--keep-tmp`
+was supplied. Use that flag when reproducing a failure to keep scratch files for inspection.
 
-FlowRs attempts to remove scratch on success, failure, and handled cancellation unless --keep-tmp
-was supplied on that invocation. Cleanup errors can leave residue. Use the flag before reproducing
-a failure; the retained path is printed.
-
-## Packaging And Registry
+## Packaging and registry
 
 Only package a trusted source directory. `--compile` requires an output filename ending in
 `.flowpkg`. After the read-only checks, FlowRs runs `make clean` and `make` if the tree contains
@@ -373,30 +387,30 @@ Test the built package before registering or sharing it. From the directory cont
 and a representative `input/` fixture, use a fresh work directory so cached results cannot
 hide missing files. Supply any parameters the fixture needs.
 
-~~~bash
+```bash
 flowrs check ./demo --compile ./demo.flowpkg --json &&
   package_work=$(mktemp -d ./package-test.XXXXXXXX) &&
   flowrs run ./demo.flowpkg -i ./input -w "$package_work"
-~~~
+```
 
 Check the run's exit code, `$package_work/status.json`, and actual output contents against
 the fixture's expected results. Once verified, register the package if a short name is useful.
 
-~~~bash
+```bash
 flowrs registry add ./demo.flowpkg --name demo
 flowrs registry list --detailed
-~~~
+```
 
-Package registration copies .flowpkg files into content-addressed storage. Directory registration
-keeps a path reference. Use a registry name with `run` or `inspect`. If the derived name has the
+Package registration copies `.flowpkg` files into content-addressed storage. Directory registration
+stores a path reference. Use a registry name with `run` or `inspect`. If the derived name has the
 `.flowpkg` extension, supply a different name with `--name`. Adding an existing name replaces its
 registration. Use `flowrs registry list --detailed` to check the current target before reusing a
 name.
 
 Read the registry `Type` column or JSON `type` field as follows:
 
-| State | Source |
-| --- | --- |
-| `plaintext` | A pipeline directory |
-| `packaged` | A plaintext `.flowpkg` file |
+| State       | Source                                                          |
+| ----------- | --------------------------------------------------------------- |
+| `plaintext` | A pipeline directory                                            |
+| `packaged`  | A plaintext `.flowpkg` file                                     |
 | `protected` | A publisher-provided `.flowpkg` release requiring authorization |
