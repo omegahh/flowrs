@@ -19,9 +19,9 @@ create `results/` before using `-w results/trial`.
 flowrs run ./demo -i input -w work
 ```
 
-To compare settings, give each run its own `-t` under a shared work directory. Use 3–64
-ASCII letters, digits, underscores or hyphens. FlowRs reserves the task IDs `logs`, `tmp`,
-`items`, `collections` and `gather`.
+To compare settings, give each run its own `-t` under a shared work directory. Use a non-empty ID of
+up to 64 characters, using ASCII letters, digits, underscores or hyphens. The names `logs`, `tmp`,
+`items`, `collections`, and `gather` are reserved task IDs.
 For a pipeline declaring `min_quality`, these runs write to `comparison/low` and
 `comparison/high` and can reuse matching entries in `comparison/.flowrs-cache`.
 
@@ -57,8 +57,9 @@ the manifest. A hook's own failure does not change the outcome.
 
 ## Check a pipeline before running
 
-`inspect` shows you what is inside a pipeline: its steps, how they depend on each other, and its
-parameters.
+Text inspect shows pipeline identity, steps and dependencies, collection declarations, parameters,
+constraints, errors, and hooks. The JSON manifest projection also exposes input patterns and
+declared host requirements. Neither mode runs pipeline units.
 
 ```bash
 flowrs inspect ./demo
@@ -68,20 +69,50 @@ flowrs inspect ./demo --check-environment
 
 For a source directory, `flowrs check ./demo --json` validates the manifest and declared
 program files without executing code or writing files. Review any `buildable_program` warnings
-and build those programs before running. See [Share a pipeline](distributing.md) for packaging.
+and build those programs before running. A `missing_bash_stdlib` warning means FlowRs helper
+functions are unavailable to Bash units. Plain Bash scripts can still run without those helpers.
+See [Share a pipeline](distributing.md) for packaging.
 
 Plain `inspect` reads the manifest without launching pipeline units. The `-i` variant reports
 fingerprint coverage. It can report zero matches where a run would refuse the inputs, and it
-does not parse collections or validate files named in collection rows. This mode is plain text
-and cannot be combined with `--json` or `--check-environment`.
+does not parse collections or validate files named in collection rows. Use `--json` with `-i`
+for structured fingerprint totals, per-pattern counts, untracked files, and ignored symlinks.
+Input reconciliation remains separate from `--check-environment`, so those options cannot be
+combined.
+
+## Plan before running
+
+Use `plan` to review the work a run would select, its resolved and detector-dependent parameters,
+the input fingerprint, and cache predictions before execution.
+
+```bash
+flowrs plan ./demo -i input -w work --json
+flowrs plan ./demo -i input -w work -s analyze -e report -p mode=fast
+flowrs plan ./demo -i input -w work --resume --json
+```
+
+`plan` reviews the selected graph and collection items, parameter values available without detectors,
+input reconciliation, and cache state. It creates no work directory or run claim, writes no
+`status.json`, and starts no detectors, hooks, or steps. Detector-dependent values and cache predictions
+affected by them are shown as unknown. Cache predictions reflect the entries visible while planning.
+Protected packages use the same release authorization path as a run.
+
+Teardown has its own instances and layers. It starts after the main graph settles, including
+when a main step fails. In JSON, `selection.instances` and `selection.layers` describe the main
+graph. `selection.teardown` contains the corresponding arrays when teardown is selected.
+
+With `--resume`, the plan starts from the recorded parameter baseline, selection, and skips, and
+identifies eligible completed uncached results for retention. A warning identifies an interrupted
+run, and unfinished work is planned according to current cache state. Success emits a plan projection.
+A refusal uses the shared diagnostic envelope.
 
 `--check-environment` checks declared tools, language packages, and compiled library
 dependencies. Its Python and R probes use the invoking host's interpreters and search paths.
 A run adds the pipeline's own executables and language directories. The probes import or
 load the named packages, which can execute their initialization code. The report marks
 bundled tool and binary checks unavailable when the protected runtime tree is unavailable.
-Confirm actual launch and library resolution with a fixture run. Plain inspect and environment
-inspection support `--json`.
+Confirm actual launch and library resolution with a fixture run. Plain inspect, input
+reconciliation, and environment inspection support `--json`, each with its own result shape.
 
 A protected package also reports your authorization: whether this machine is allowed, the grant
 scope, and when it expires. If access is denied, add `-v` to see the details and contact the
@@ -344,15 +375,11 @@ pending rows become `skipped` with `skip_reason: "cancelled"`. The run is `faile
 error in `failure`, but this path does not set `stop_cause` because no external cancellation caused
 it.
 
-### Hooks and a second signal
+### Hooks
 
 Cancellation does not fire `on_error`.
 
 If the lifecycle has started, `on_failure` runs with `TMP_DIR` intact, and hooks are allowed to finish.
-
-A second `Ctrl-C` forces exit immediately: no waiting for hooks, and no final `status.json`.
-
-`SIGKILL`, power loss, and machine resets cannot be handled — no process can handle them.
 
 ## Temporary files
 
@@ -375,16 +402,5 @@ in `OUT_DIR` or `ITEM_OUT`.
 
 ## If FlowRs hangs or exits unexpectedly
 
-A blocked filesystem call can make FlowRs appear frozen, often when a network filesystem such as
-NFS stops responding. A failing local disk can behave the same way.
-
-Supervised cache filesystem operations have a five-minute idle timeout, reset whenever the worker
-reports progress. On timeout, FlowRs gives the worker five seconds to stop. If it remains stuck,
-FlowRs exits and retains the run claim and scratch rather than cleaning up beneath a live writer.
-The final `status.json` may be incomplete. After filesystem access returns and all processes from
-the old run have exited, `--resume` can recover the run. Without `--resume`, FlowRs reports the
-directory as in use. Other filesystem work, including input fingerprinting and package extraction,
-may remain blocked beyond this cache-operation timeout.
-
-In rare cases a process sits in an uninterruptible kernel wait, and even `kill` has to wait for it
-to come out.
+If filesystem I/O stops responding, a run can appear stuck. Wait for access to return and for the
+previous FlowRs process to exit before using `--resume` on that work directory.
