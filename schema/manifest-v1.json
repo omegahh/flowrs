@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Manifest",
-  "description": "The complete pipeline manifest parsed from manifest.toml.\n\nUnknown fields in sections with a fixed field list are rejected. Parameter sub-tables\nname profile overrides; their contents are checked during manifest validation.",
+  "description": "The complete pipeline manifest parsed from manifest.toml.\n\nSections with a fixed field list reject unknown fields. Nested tables under parameter\ndeclarations define profile-specific overrides, which are checked during manifest validation.",
   "type": "object",
   "properties": {
     "collections": {
@@ -12,7 +12,7 @@
       }
     },
     "constraints": {
-      "description": "Cross-parameter constraints",
+      "description": "Constraints that relate multiple parameters.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/Constraint"
@@ -23,7 +23,7 @@
       "$ref": "#/$defs/StepDefaults"
     },
     "errors": {
-      "description": "Pipeline-specific error definitions",
+      "description": "Error definitions specific to this pipeline.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/ErrorDefinition"
@@ -57,11 +57,11 @@
   ],
   "$defs": {
     "CollectionDef": {
-      "description": "A deterministic set of items, loaded from one file.\n\nUnknown fields are refused.",
+      "description": "A deterministic set of items, loaded from one file.\n\nUnknown fields are rejected.",
       "type": "object",
       "properties": {
         "format": {
-          "description": "`tsv`, `json`, or absent to infer from a `.tsv`, `.txt`, `.tab`, or `.json` extension.\nDeclare it when the source has another or no extension.",
+          "description": "Set the format to `tsv` or `json`. If omitted, FlowRs infers it from a `.tsv`, `.txt`, `.tab`,\nor `.json` extension. Declare it explicitly for other or extensionless sources.",
           "anyOf": [
             {
               "$ref": "#/$defs/CollectionFormat"
@@ -73,11 +73,11 @@
           "default": null
         },
         "id_column": {
-          "description": "Which column (TSV) or key (JSON) holds each item's id.",
+          "description": "Column (TSV) or object key (JSON) that contains each item's ID.",
           "type": "string"
         },
         "source": {
-          "description": "The file the items are read from, relative to the input directory or absolute.\nOnly a leading `${INPUT_DIR}` expands; other FlowRs variables are not allowed.",
+          "description": "The file the items are read from, relative to the input directory or absolute.\nOnly a leading `${INPUT_DIR}` expands. Other FlowRs variables are not allowed.",
           "type": "string"
         }
       },
@@ -88,10 +88,10 @@
       ]
     },
     "CollectionFormat": {
-      "description": "How a collection file is parsed.\n\nA collection file uses tab-separated values with a header row, or a JSON array of objects.",
+      "description": "How a collection file is parsed.\n\nCollection files use either tab-separated values with a header row or a JSON array of objects.",
       "oneOf": [
         {
-          "description": "One header row naming the columns, then one row per item, tab-separated.",
+          "description": "A header row followed by one tab-separated row per item.",
           "type": "string",
           "const": "tsv"
         },
@@ -107,15 +107,15 @@
       "type": "object",
       "properties": {
         "message": {
-          "description": "Error message shown when constraint is violated",
+          "description": "Error message shown when the constraint is violated.",
           "type": "string"
         },
         "require": {
-          "description": "Required expression (e.g., \"SHARE_MEM == false\")",
+          "description": "Expression that must hold when the condition is true, such as `SHARE_MEM == false`.",
           "type": "string"
         },
         "when": {
-          "description": "Condition expression (e.g., \"LIMIT_MEM > 0\")",
+          "description": "Condition expression, such as `LIMIT_MEM > 0`.",
           "type": "string"
         }
       },
@@ -135,7 +135,7 @@
           "type": "string"
         },
         "code": {
-          "description": "Unique error name using `A-Z`, `0-9`, and `_`; report it with the stdlib's `die` helper.",
+          "description": "Unique error name using `A-Z`, `0-9`, and `_`. Report it with the stdlib's `die` helper.",
           "type": "string"
         },
         "exit_code": {
@@ -146,18 +146,18 @@
           "minimum": 1
         },
         "help_url": {
-          "description": "External URL for documentation/troubleshooting",
+          "description": "External URL with documentation or troubleshooting guidance.",
           "type": [
             "string",
             "null"
           ]
         },
         "message": {
-          "description": "Human-readable message (static; no runtime placeholders)",
+          "description": "Static, human-readable message without runtime placeholders.",
           "type": "string"
         },
         "retryable": {
-          "description": "Should the step be retried on this error?",
+          "description": "Whether this error may use a configured retry attempt.",
           "type": "boolean",
           "default": false
         }
@@ -171,11 +171,11 @@
       ]
     },
     "GroupDef": {
-      "description": "Parameter group definition for UI organization.",
+      "description": "Defines a group used to organize parameters in user interfaces.",
       "type": "object",
       "properties": {
         "description": {
-          "description": "Prose explaining what the group contains.",
+          "description": "Description of the parameters in this group.",
           "type": "string"
         },
         "order": {
@@ -225,7 +225,7 @@
       "type": "object",
       "properties": {
         "on_error": {
-          "description": "The first failure with each resolved error code in this run: `error_code -> [scripts]`.\n\nAlso applies to detector failures with resolved errors. Cancellation does not trigger it.\nEach code's scripts run once in list order, even if a hook fails or cannot launch. Error\nbatches run one at a time outside the step thread budget; every item failure is still recorded.",
+          "description": "The first failure with each resolved error code in this run: `error_code -> [scripts]`.\n\nAlso applies to detector failures with resolved errors. Cancellation does not trigger it.\nEach code's scripts run once in list order, even if a hook fails or cannot launch. Error\nBatches run one at a time outside the step thread budget. Every item failure is still recorded.",
           "type": "object",
           "additionalProperties": {
             "type": "array",
@@ -244,7 +244,7 @@
           }
         },
         "on_start": {
-          "description": "Started after source validation and setup, before detectors. Receives run paths and the\nresolved parameters independent of detection or profile selection; steps do not wait for it.",
+          "description": "Starts after source validation and setup, before detectors. Receives run paths and the\nresolved parameters independently of detection or profile selection. Steps do not wait for it.",
           "type": "array",
           "default": [],
           "items": {
@@ -267,7 +267,7 @@
       "type": "object",
       "properties": {
         "include": {
-          "description": "Relative path patterns without empty, `.` or `..` components. `*` matches within one\ncomponent and `**` matches whole components.",
+          "description": "Nonempty relative path patterns without empty, `.` or `..` components. `*` matches within\none path component, while a whole `**` component matches zero or more components.",
           "type": "array",
           "items": {
             "type": "string"
@@ -297,14 +297,14 @@
           ]
         },
         "detector_timeout": {
-          "description": "Timeout in seconds for a detector script; defaults to 60, and zero is refused.\nParameters sharing a detector use one execution with this timeout.",
+          "description": "Detector timeout in seconds. Defaults to 60, and must be greater than zero.\nA shared detector runs once with this timeout for all parameters it serves.",
           "type": "integer",
           "format": "uint64",
           "default": 60,
           "minimum": 1
         },
         "hooks": {
-          "description": "Lifecycle hooks",
+          "description": "Scripts to run at pipeline lifecycle events.",
           "$ref": "#/$defs/PipelineHooks"
         },
         "input": {
@@ -326,7 +326,7 @@
           ]
         },
         "min_threads": {
-          "description": "Minimum number of threads required to run this pipeline.",
+          "description": "Minimum thread budget required to run this pipeline.",
           "type": [
             "integer",
             "null"
@@ -353,7 +353,7 @@
       ]
     },
     "RawParamDecl": {
-      "description": "A parameter definition from the manifest.",
+      "description": "Defines a parameter declared in the manifest.",
       "type": "object",
       "properties": {
         "default": {
@@ -368,21 +368,21 @@
           ]
         },
         "description": {
-          "description": "Human description",
+          "description": "Description shown to pipeline users.",
           "type": [
             "string",
             "null"
           ]
         },
         "detector": {
-          "description": "Script under `bin/` that computes a default before parameter resolution.\nExplicit or resumed values bypass detection for this parameter. Shared scripts run once\nfor the parameters needing detection. An omitted answer uses the base default with a\nwarning; an invalid answer, nonzero exit, or timeout fails the run.\nNot allowed on readonly parameters or inside profile overrides. The timeout is\n`[pipeline].detector_timeout`.",
+          "description": "Name of a script under `bin/` that computes a default before parameter resolution.\nExplicit or resumed values bypass detection for this parameter. A shared script runs once\nfor all parameters that need detection. If it omits an answer, FlowRs uses the base default\nwith a warning. An invalid answer, nonzero exit, or timeout fails the run.\nDetectors are not allowed on readonly parameters or inside profile overrides. Their timeout\nis set by `[pipeline].detector_timeout`.",
           "type": [
             "string",
             "null"
           ]
         },
         "enum": {
-          "description": "Allowed values",
+          "description": "Allowed parameter values.",
           "type": [
             "array",
             "null"
@@ -392,7 +392,7 @@
           }
         },
         "exclusive_max": {
-          "description": "Exclusive maximum",
+          "description": "Exclusive maximum value.",
           "anyOf": [
             {
               "$ref": "#/$defs/Numeric"
@@ -403,7 +403,7 @@
           ]
         },
         "exclusive_min": {
-          "description": "Exclusive minimum",
+          "description": "Exclusive minimum value.",
           "anyOf": [
             {
               "$ref": "#/$defs/Numeric"
@@ -414,7 +414,7 @@
           ]
         },
         "group": {
-          "description": "Parameter group (references [groups.*])",
+          "description": "Name of a parameter group declared under `[groups.<name>]`.",
           "type": [
             "string",
             "null"
@@ -432,7 +432,7 @@
           ]
         },
         "max": {
-          "description": "Inclusive maximum",
+          "description": "Inclusive maximum value.",
           "anyOf": [
             {
               "$ref": "#/$defs/Numeric"
@@ -443,7 +443,7 @@
           ]
         },
         "min": {
-          "description": "Inclusive minimum",
+          "description": "Inclusive minimum value.",
           "anyOf": [
             {
               "$ref": "#/$defs/Numeric"
@@ -454,7 +454,7 @@
           ]
         },
         "profiles": {
-          "description": "Categories this parameter's value maps onto, each naming the values it covers.\n\n```toml\n[params.MODE.profiles]\nfast   = [\"FAST\"]\nnormal = [\"NORMAL\", \"SENSITIVE\"]\n```\n\nAt most one parameter per pipeline declares profiles. Its selected category chooses\n`[params.<name>.<profile>]` defaults and bounds on other parameters.\n\nThe value-sets partition the legal values of its `enum`, or `{true, false}` for a boolean.\nEvery member must satisfy the selector's bounds and increment. No legal value is unassigned\nor claimed twice, and every category has a member. A selector needs a closed domain.\n\nMembers have the parameter's declared type; a boolean profile can write `fast = [false]`.",
+          "description": "Categories that partition this parameter's values, with each category listing its members.\n\n```toml\n[params.MODE.profiles]\nfast   = [\"FAST\"]\nnormal = [\"NORMAL\", \"SENSITIVE\"]\n```\n\nAt most one parameter per pipeline may declare profiles. Its selected category determines\nthe `[params.<name>.<profile>]` defaults and bounds applied to other parameters.\n\nThe value sets must partition the legal values in `enum`, or `{true, false}` for a boolean.\nEvery member must satisfy the selector's bounds and increment. Each legal value must belong\nto exactly one category, and each category must contain a value. The selector needs a\nclosed domain.\n\nMembers must use the parameter's declared type. For example, a boolean profile can use\n`fast = [false]`.",
           "type": [
             "object",
             "null"
@@ -467,12 +467,12 @@
           }
         },
         "readonly": {
-          "description": "If true, user cannot override via -p or -c.\nValue is resolved normally (base default → profile override).",
+          "description": "If `true`, rejects overrides from `-p` and `-c`.\nThe value still resolves from the base default and any applicable profile override.",
           "type": "boolean",
           "default": false
         },
         "type": {
-          "description": "Parameter type",
+          "description": "Parameter value type.",
           "$ref": "#/$defs/ParamType"
         }
       },
@@ -484,7 +484,7 @@
       ]
     },
     "RawProfileOverride": {
-      "description": "Profile-specific override for a parameter's default value and constraints.",
+      "description": "Overrides a parameter's default value and constraints for one profile.",
       "type": "object",
       "properties": {
         "default": {
@@ -551,7 +551,7 @@
       "additionalProperties": false
     },
     "Requirements": {
-      "description": "External tools and libraries checked by `flowrs inspect --check-environment`.\nChecks presence through PATH lookup or interpreter import, without version constraints.",
+      "description": "External tools and libraries checked by `flowrs inspect --check-environment`.\nFlowRs checks for their presence through `PATH` lookup or interpreter imports. It does not check versions.",
       "type": "object",
       "properties": {
         "python": {
@@ -610,12 +610,12 @@
           "default": false
         },
         "cache": {
-          "description": "Reuse this step's results across runs when its inputs are unchanged.\n\nCached scalar outputs live under `${OUT_DIR}`; scattered outputs live under `${ITEM_OUT}`.\nA cached step must declare at least one output. FlowRs stores a separate cache entry under\nthe work directory and restores it to the declared output paths on a cache hit. The declared\noutput scope is part of the identity, alongside the fields described by `cache_key`. Pipeline\nand step names and versions are not hashed; matching execution contracts share an entry. A\nmatching completed entry reuses the existing results without executing the step.",
+          "description": "Reuse this step's results across runs when its cache identity matches a stored result.\n\nCached scalar outputs live under `${OUT_DIR}`. Scattered outputs live under `${ITEM_OUT}`.\nA cached step must declare at least one output. FlowRs stores a separate cache entry under\nthe work directory and restores it to the declared paths on a cache hit. Cache identity\nincludes output scope and paths, along with the fields described by `cache_key`, the\nexecutable, tracked inputs, item identity, and relevant upstream execution contracts.\nPipeline and step names, labels, and versions are not hashed, so matching execution\ncontracts can share an entry. A matching completed entry is reused without running the step.",
           "type": "boolean",
           "default": false
         },
         "cache_key": {
-          "description": "Parameters whose resolved values are part of this step's cache identity.\n\nList the declared parameters that affect this step's results.\nIdentity also includes executable content, input metadata, declared output scope and\npaths, and relevant upstream identities. Imported libraries, tool versions, and unlisted\nparameters are outside this tracking.",
+          "description": "Parameters whose resolved values are part of this step's cache identity.\n\nList every declared parameter whose resolved value affects this step's results.\nIdentity also includes executable content, tracked input metadata, declared output scope and\npaths, item identity, and relevant upstream execution contracts. Imported libraries,\nexternal tool versions, and unlisted parameters are not tracked.",
           "type": "array",
           "default": [],
           "items": {
@@ -631,11 +631,11 @@
           }
         },
         "exec": {
-          "description": "Executable path relative to the pipeline's steps/ directory",
+          "description": "Executable path relative to the pipeline's `steps/` directory.",
           "type": "string"
         },
         "gather": {
-          "description": "The scattered steps this step consumes the completed results of, as one batch.\n\nList each scattered step once. This consumer waits for their item executions and receives\n`FLOWRS_GATHER_MANIFEST` listing the batch, without outcomes. It cannot also scatter;\nuse `depends_on` for paired dependencies between steps over the same collection.",
+          "description": "The scattered steps this step consumes the completed results of, as one batch.\n\nList each scattered step once. This consumer waits for their item executions and receives\n`FLOWRS_GATHER_MANIFEST` listing the batch without outcomes. It cannot also scatter.\nuse `depends_on` for paired dependencies between steps over the same collection.",
           "type": "array",
           "default": [],
           "items": {
@@ -644,11 +644,11 @@
           "uniqueItems": true
         },
         "label": {
-          "description": "Human-readable label for this step",
+          "description": "Human-readable label for this step.",
           "type": "string"
         },
         "outputs": {
-          "description": "Expected output paths, checked after a successful exit.\nScalar paths must be below ${OUT_DIR}. Scattered outputs must be below ${ITEM_OUT}; the\nitem output root itself is not an output. Temporary directories are not valid output roots.\nFlowRs removes these paths before each execution attempt, recursively removing directories.\nA final failed attempt can leave partial files at these paths.\nA missing output converts exit 0 into a failure.",
+          "description": "Output paths that FlowRs checks after a successful process exit.\nScalar paths must be below `${OUT_DIR}`. Scattered paths must be below `${ITEM_OUT}`. The\nitem output root itself cannot be declared as an output. Temporary directories are not\nvalid output roots.\nFlowRs removes these paths before each execution attempt, recursively removing directories.\nA final failed attempt can leave partial files at these paths.\nA missing output converts exit 0 into a failure.",
           "type": [
             "array",
             "null"
@@ -679,7 +679,7 @@
           "minimum": 0
         },
         "scatter": {
-          "description": "Run this step once per item of a collection, rather than once.\n\nEach item receives its own environment, log, and optional cache entry. Steps over the same\ncollection share item directories, so their output filenames must differ.",
+          "description": "Run this step once per item in a collection instead of once for the whole pipeline.\n\nEach item receives its own environment, log, and optional cache entry. Steps over the same\ncollection share item directories, so their output filenames must differ.",
           "anyOf": [
             {
               "$ref": "#/$defs/ScatterDef"
@@ -710,7 +710,7 @@
           "minimum": 1
         },
         "timeout": {
-          "description": "Optional timeout in seconds. Step is killed if it exceeds this duration.",
+          "description": "Optional timeout in seconds. FlowRs kills the step if it exceeds this duration.",
           "type": [
             "integer",
             "null"
@@ -720,7 +720,7 @@
           "minimum": 1
         },
         "trigger_rule": {
-          "description": "Trigger rule determining when this step should execute",
+          "description": "Rule that determines when this step should run.",
           "$ref": "#/$defs/TriggerRule",
           "default": "all_success"
         }
@@ -754,7 +754,7 @@
           "minimum": 0
         },
         "timeout": {
-          "description": "Default timeout in seconds for all steps. Zero is refused: it would kill every step on sight.",
+          "description": "Default timeout in seconds for all steps. Must be greater than zero.",
           "type": [
             "integer",
             "null"
@@ -766,7 +766,7 @@
       "additionalProperties": false
     },
     "ThreadAllocation": {
-      "description": "Thread allocation: the string \"auto\" to use the CLI-provided thread budget as an auto share, or a fixed thread count of at least 1.",
+      "description": "Thread allocation. Use the string \"auto\" to share the CLI-provided thread budget, or set a fixed thread count of at least one.",
       "anyOf": [
         {
           "type": "string",
@@ -783,27 +783,27 @@
       "description": "Trigger rule determining when a step should execute.",
       "oneOf": [
         {
-          "description": "All upstream tasks must succeed (default)",
+          "description": "Every upstream execution must succeed. This is the default rule.",
           "type": "string",
           "const": "all_success"
         },
         {
-          "description": "All upstream tasks must fail",
+          "description": "Every upstream execution must fail.",
           "type": "string",
           "const": "all_failed"
         },
         {
-          "description": "All upstream tasks must complete (any state)",
+          "description": "Every upstream execution must finish, regardless of its outcome.",
           "type": "string",
           "const": "all_done"
         },
         {
-          "description": "At least one upstream task must succeed",
+          "description": "At least one upstream execution must succeed.",
           "type": "string",
           "const": "one_success"
         },
         {
-          "description": "At least one upstream task must fail",
+          "description": "At least one upstream execution must fail.",
           "type": "string",
           "const": "one_failed"
         }
