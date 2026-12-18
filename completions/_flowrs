@@ -32,7 +32,36 @@ _flowrs() {
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:flowrs-command-$line[1]:"
         case $line[1] in
-            (run)
+            (plan)
+_arguments "${_arguments_options[@]}" : \
+'-i+[Input directory]:DIR:_files' \
+'--input-dir=[Input directory]:DIR:_files' \
+'-w+[Results and shared cache directory to inspect]:DIR:_files' \
+'--work-dir=[Results and shared cache directory to inspect]:DIR:_files' \
+'-t+[Run ID used to select WORK_DIR/ID for resume]:ID:_default' \
+'--task-id=[Run ID used to select WORK_DIR/ID for resume]:ID:_default' \
+'-c+[Flat scalar parameters from a .toml file]:FILE:_default' \
+'--config=[Flat scalar parameters from a .toml file]:FILE:_default' \
+'*-p+[Set a parameter (repeatable; overrides -c)]:KEY=VALUE:_default' \
+'*--param=[Set a parameter (repeatable; overrides -c)]:KEY=VALUE:_default' \
+'-s+[Start at STEP, excluding upstream steps]:STEP:_default' \
+'--start-step=[Start at STEP, excluding upstream steps]:STEP:_default' \
+'-e+[Stop at STEP, excluding downstream steps]:STEP:_default' \
+'--end-step=[Stop at STEP, excluding downstream steps]:STEP:_default' \
+'*-k+[Skip the listed steps]:STEP:_default' \
+'*--skip-steps=[Skip the listed steps]:STEP:_default' \
+'(-s --start-step -e --end-step -k --skip-steps)--resume[Continue the recorded selection and parameter baseline]' \
+'--json[Emit JSON on stdout instead of human-readable text]' \
+'-q[Suppress all output except errors]' \
+'--quiet[Suppress all output except errors]' \
+'*-v[Print per-step detail; repeat for more (-vv); -q wins]' \
+'*--verbose[Print per-step detail; repeat for more (-vv); -q wins]' \
+'-h[Print help (see more with '\''--help'\'')]' \
+'--help[Print help (see more with '\''--help'\'')]' \
+':pipeline -- Registered name, directory, or .flowpkg:_default' \
+&& ret=0
+;;
+(run)
 _arguments "${_arguments_options[@]}" : \
 '-i+[Input directory]:DIR:_files' \
 '--input-dir=[Input directory]:DIR:_files' \
@@ -185,8 +214,8 @@ esac
 ;;
 (inspect)
 _arguments "${_arguments_options[@]}" : \
-'(--json --check-environment)-i+[Reconcile the declared input set against a directory]:INPUT_DIR:_files' \
-'(--json --check-environment)--input-dir=[Reconcile the declared input set against a directory]:INPUT_DIR:_files' \
+'(--check-environment)-i+[Reconcile the declared input set against a directory]:INPUT_DIR:_files' \
+'(--check-environment)--input-dir=[Reconcile the declared input set against a directory]:INPUT_DIR:_files' \
 '--check-environment[Check host tools and packages instead of showing the manifest]' \
 '--json[Emit JSON on stdout instead of human-readable text]' \
 '-q[Suppress all output except errors]' \
@@ -284,7 +313,11 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:flowrs-help-command-$line[1]:"
         case $line[1] in
-            (run)
+            (plan)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(run)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -368,6 +401,7 @@ esac
 (( $+functions[_flowrs_commands] )) ||
 _flowrs_commands() {
     local commands; commands=(
+'plan:Preview selected work and cache state without executing pipeline units' \
 'run:Execute a pipeline' \
 'create:Scaffold a new pipeline in a directory of its own' \
 'check:Check a source directory and optionally build a plaintext .flowpkg' \
@@ -391,6 +425,7 @@ _flowrs__subcmd__create_commands() {
 (( $+functions[_flowrs__subcmd__help_commands] )) ||
 _flowrs__subcmd__help_commands() {
     local commands; commands=(
+'plan:Preview selected work and cache state without executing pipeline units' \
 'run:Execute a pipeline' \
 'create:Scaffold a new pipeline in a directory of its own' \
 'check:Check a source directory and optionally build a plaintext .flowpkg' \
@@ -438,6 +473,11 @@ _flowrs__subcmd__help__subcmd__identity__subcmd__show_commands() {
 _flowrs__subcmd__help__subcmd__inspect_commands() {
     local commands; commands=()
     _describe -t commands 'flowrs help inspect commands' commands "$@"
+}
+(( $+functions[_flowrs__subcmd__help__subcmd__plan_commands] )) ||
+_flowrs__subcmd__help__subcmd__plan_commands() {
+    local commands; commands=()
+    _describe -t commands 'flowrs help plan commands' commands "$@"
 }
 (( $+functions[_flowrs__subcmd__help__subcmd__registry_commands] )) ||
 _flowrs__subcmd__help__subcmd__registry_commands() {
@@ -515,6 +555,11 @@ _flowrs__subcmd__identity__subcmd__show_commands() {
 _flowrs__subcmd__inspect_commands() {
     local commands; commands=()
     _describe -t commands 'flowrs inspect commands' commands "$@"
+}
+(( $+functions[_flowrs__subcmd__plan_commands] )) ||
+_flowrs__subcmd__plan_commands() {
+    local commands; commands=()
+    _describe -t commands 'flowrs plan commands' commands "$@"
 }
 (( $+functions[_flowrs__subcmd__registry_commands] )) ||
 _flowrs__subcmd__registry_commands() {
