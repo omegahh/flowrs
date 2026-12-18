@@ -55,6 +55,10 @@ step failure happens after resolution, so the hook receives the complete paramet
 preparation fails, `on_start` and `on_failure` receive no parameters.
 
 FlowRs saves resolved parameter values in `status.json.params`.
+The matching `param_origins` map records where each value came from, and `warnings` retains
+non-fatal resume and cache findings for this run. A step row includes its work-directory-relative
+`log` path when it ran, plus its cache key, hit status, and identity details when caching applies.
+Cached and skipped rows have no process log path.
 
 ## Hook scope and outcome
 
@@ -138,6 +142,11 @@ These paths show the usual spelling. In admitted names, FlowRs maps characters o
 letters, digits, `.`, `_`, and `-` to underscores in log path components. Item IDs are mapped to
 safe item keys before they appear in scattered log paths. Manifest validation rejects declarations
 that collide after the mapping.
+
+Step rows in `status.json` carry their log paths relative to the supplied `WORK_DIR`, so readers can
+locate the corresponding files without reconstructing the path from the step name. A named task's
+path includes its task ID, such as `task001/logs/count/west.log`; without `-t`, it begins with
+`logs/`. A row gets a `log` field when execution starts. Cached and skipped rows omit it.
 
 Stdout and stderr can interleave, so use one stream when diagnostic order matters. FlowRs writes
 both streams to the unit log and scans at most the first 64 KiB of each stderr line for tags and
