@@ -106,7 +106,12 @@ flowrs inspect ./demo --check-environment
 `flowrs check` validates the manifest, graph, parameter declarations, and declared step, detector,
 and hook files without executing code or writing files. Review `warnings` in its JSON output.
 For a missing direct program and a `Makefile`, the check reports `buildable_program`. Build any
-such programs before running from source. Verify actual launch and results with a small run.
+such programs before running from source. A `missing_bash_stdlib` warning means Bash units will not
+have FlowRs helper functions; plain Bash scripts remain valid. Verify actual launch and results
+with a small run.
+
+Keep validation aligned with the input contract. Focus defensive handling on documented requirements
+and failures that can be reproduced with supported inputs.
 
 ```bash
 mkdir -p input
