@@ -109,10 +109,12 @@ the initial source check, even if the build later succeeds or fails. A build or 
 can leave `diagnostics` empty. Read stderr for details.
 
 `inspect --json` returns the manifest projection on success and the diagnostic envelope on failure.
-The projection contains the same top-level manifest fields for each source type, along with its type,
-source, and any package or authorization details. If FlowRs cannot open a protected manifest, the
-failure envelope includes readable source metadata and the authorization result under `inspection`.
-It omits the unopened manifest fields and writes one JSON document.
+The projection contains the same top-level manifest fields for each source type, including input
+patterns, collection declarations, and required tools, along with its type, source, and any package
+or authorization details. `inspect -i DIR --json` instead returns the input reconciliation with
+fingerprint totals, per-pattern counts, untracked files, and ignored symlinks. If FlowRs cannot open
+a protected manifest, the failure envelope includes readable source metadata and the authorization
+result under `inspection`. It omits the unopened manifest fields and writes one JSON document.
 
 Human progress goes to stderr. `run` has no `--json` option, so use `status.json` for run results.
 Argument-parser errors exit 64, print usage to stderr, and produce no JSON document.
@@ -274,6 +276,9 @@ dependent findings. Fix the reported problems and validate again.
 | `invalid_param_override`   | A `-p` override is not `KEY=VALUE`, or its key is empty.                                                                  |
 | `buildable_program` | Warning. A declared direct program is missing and a Makefile may build it. |
 | `missing_inputs_section` | Warning. The pipeline declares tracked inputs but the README lacks a literal `## Inputs` section. |
+| `missing_bash_stdlib` | Warning. A present Bash unit has no `stdlib/bash/flowrs.sh`, so FlowRs helper functions are unavailable. |
+| `resume_warning` | A non-fatal resume change or retained-result finding recorded in `status.json.warnings`. |
+| `cache_disabled` | Cache transport was disabled after a filesystem failure; recorded in `status.json.warnings`. |
 | `missing_hook_script` | A declared hook file is missing from `hooks/`. |
 | `missing_step_executable` | A declared step program is missing from `steps/`. |
 | `environment_check_failed` | `inspect --check-environment` found a required tool, package, or shared library missing. One diagnostic per missing item. |
