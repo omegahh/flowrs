@@ -62,19 +62,25 @@ Create a starter pipeline, validate it, and run it over an input directory:
 ```bash
 flowrs create hello
 flowrs check ./hello --json
-mkdir -p input work
+mkdir -p input
+flowrs plan ./hello -i ./input -w ./work --json
 flowrs run ./hello -i ./input -w ./work -t first
 ```
 
 The starter pipeline contains a `manifest.toml`, step scripts, optional hook and detector
-directories, a standard library, and a working example. `flowrs inspect` shows the steps, their
-dependencies, and parameter definitions without running them:
+directories, a standard library, and a working example. Text inspect shows the steps, their
+dependencies, parameter definitions, and collection declarations. The JSON manifest projection
+also exposes input patterns and required tools and libraries without running pipeline units:
 
 ```bash
 flowrs inspect ./hello
 flowrs inspect ./hello --check-environment
 flowrs inspect ./hello --json
+flowrs inspect ./hello -i ./input --json
 ```
+
+The last command returns a JSON report for input reconciliation with fingerprint counts and untracked
+files. It has a separate shape from the manifest projection.
 
 ## Define a pipeline
 
@@ -151,6 +157,19 @@ that needs access configured by its publisher is `protected`. FlowRs uses these 
 listings and run output.
 
 ## Run and inspect results
+
+Preview the selected graph, parameter values available without detectors, input fingerprint, and
+cache state before running:
+
+```bash
+flowrs plan <PIPELINE> -i <INPUT_DIR> -w <WORK_DIR> [--json]
+```
+
+`plan` does not create the work directory or a local run claim, write `status.json`, start detectors
+or hooks, or execute pipeline steps. Detector-dependent values stay unknown, and cache predictions
+are unknown when an unresolved value affects an identity. Packaged pipelines may be opened in private
+temporary storage. Protected packages contact the release server and use the same authorization and
+lease path as a run. See the [planning guide](docs/running.md#plan-before-running) for details.
 
 The basic run command is:
 
