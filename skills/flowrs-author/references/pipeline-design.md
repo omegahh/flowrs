@@ -1,10 +1,21 @@
 # Designing a pipeline
 
-Work backwards from a result a runner needs. Identify the data a program must read to produce it,
-which choices the runner can vary, and what would make a successful-looking result wrong. Use the
-smallest graph that expresses those dependencies. For example, one program can count qualifying
-lines in a document. A collection lets FlowRs apply that program to each document and record which
-one failed. Add a gather step if the runner also needs a combined report.
+Work backward from the result a runner needs. Identify the data a program must read to produce it,
+the choices the runner can vary, and the conditions that could make an apparently successful result
+incorrect.
+
+A step is FlowRs's unit of one program execution with one declared set of outputs. It also owns
+one log, one exit status, one retry and failure policy, one cache decision, one thread
+allocation, one skip or resume decision, and one cleanup boundary. Decide the step boundaries first.
+Then connect them according to the data dependencies. Split work into a new step when its
+intermediate result has a separate consumer, a different resource need, its own failure policy, a
+reuse or cache boundary, or needs cleanup of its own. Keep work inside one step when the intermediate
+data is private to that program and nothing else reads it. Do not add steps to mirror a tool's
+internal stages.
+
+For example, one program can count qualifying lines in a document. A collection lets FlowRs apply
+that program to each document and record which one failed. Add a gather step if the runner also
+needs a combined report.
 
 ## Write the runner's contract
 
@@ -14,9 +25,10 @@ or versions it needs, how to invoke it, and where to find and interpret the outp
 `.flowpkg`, supply the README alongside it so its data preparation instructions reach the runner.
 Write command examples using the package path and input/work paths the runner will receive.
 
-Give `README.md` a literal `## Inputs` heading. With `[pipeline.input]` declared, `flowrs check` warns
-when the heading is missing. It checks only the heading. Use a directory layout or example row to
-explain required and optional files, formats, path bases, and relationships. Include conventions
+Give `README.md` a literal `## Inputs` heading. When `[pipeline.input]` is declared, `flowrs check`
+warns if the heading is missing. The check verifies that the heading exists but does not assess the
+section's content. Use a directory layout or example row to explain required and optional files,
+formats, path bases, and relationships. Include conventions
 such as units, ordering, compression, or symlink targets when they affect what the runner supplies.
 Here is the line counter's input section.
 
@@ -142,6 +154,9 @@ For a different pipeline, choose cases that distinguish its own promises. A retr
 valid result. A gather should read the intended item outputs even when their IDs differ from their
 directory keys. If a tool or external dataset version can change the answer, account for it before
 testing cache reuse. A path parameter identifies a location, and a file can change at that location.
+
+Prioritize checks for documented input requirements and failures observed with supported inputs.
+Add defensive handling when it protects a documented contract or addresses a demonstrated failure.
 
 ## Review before release
 
