@@ -9,7 +9,7 @@ These pages explain run options, exit codes, and diagnostics:
 
 | Page                        | Use it for                                             |
 | --------------------------- | ------------------------------------------------------ |
-| [Running a pipeline](running.md) | Run options, step selection, resume, and caching |
+| [Running a pipeline](running.md) | Plan and run options, step selection, resume, and caching |
 | [Exit codes](exit-codes.md)      | Process codes and JSON diagnostics               |
 
 ## Develop and share a pipeline
