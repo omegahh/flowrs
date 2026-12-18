@@ -6,11 +6,11 @@
 - JSON envelope
 - Diagnostic codes
 
-## Process Codes
+## Process codes
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Run succeeded; executed successful steps passed declared-output checks |
+| 0 | The run succeeded, and executed successful steps passed their declared-output checks. |
 | 1–63 | Custom pipeline error codes |
 | 64 | Invalid invocation, supplied value, or protected-release client configuration |
 | 65 | Malformed or corrupt input data or package |
@@ -19,11 +19,11 @@
 | 78 | Manifest is invalid |
 | 79 | The release server reports no usable grant or token |
 | 80 | A protected-release run lost its active server lease |
-| 100–119 | Reserved for reportable input built-ins; 100–111 are assigned |
+| 100–119 | Reserved for reportable input built-ins. Codes 100–111 are assigned. |
 | 120 | Declared output missing after exit 0 |
-| 121 | Conflicting shared-cache replacement detected; resolve the conflict and rerun |
+| 121 | A consumed shared-cache entry changed. Resolve the conflict and rerun. |
 | 124 | Step timeout |
-| 126 | FlowRs-reserved: command found but not executable; not reportable through `die` |
+| 126 | FlowRs-reserved. The command was found but could not be executed. Not reportable through `die`. |
 | 127 | `COMMAND_NOT_FOUND`, a reportable built-in |
 | 128+N | Signal termination, including signal-cancelled runs |
 
@@ -55,20 +55,21 @@ and `FLOWRS_IDENTITY` overrides it. A wrong endpoint or a server-response failur
 70. Send the publisher the error, package version, exit code, and any correlation ID. For lease
 loss, include the renewal error from `status.json`.
 
-## JSON Envelope
+## JSON envelope
 
 Use `flowrs check DIR --json` for a read-only check or
 `flowrs check DIR --compile FILE.flowpkg --json` for packaging. Both emit one envelope on stdout
 for success or failure. Inspect `warnings` when present. These use the same fields as
 `diagnostics` and describe the initial check, even when the build succeeds.
 
-On success, `inspect --json` emits the manifest projection and
-`inspect --check-environment --json` emits the environment check results. On failure either
-inspection emits an envelope. A protected failure adds `inspection` to the envelope with
-readable metadata and authorization. Unopened manifest fields are omitted. Human stderr and
-the process exit code are unchanged. The `run` command has no `--json`.
-Argument-parser errors exit 64 with usage on stderr and no JSON document. Check stdout
-before parsing it.
+On success, `inspect --json` emits the manifest projection, including input patterns, collection
+contracts, and nonempty host requirements. `inspect --check-environment --json` emits the
+environment check results. `inspect -i INPUT_DIR --json` emits a separate reconciliation shape
+with fingerprint totals, per-pattern counts, untracked files, and ignored symlinks. On failure an
+inspection emits an envelope. A protected failure adds `inspection` to the envelope with readable
+metadata and authorization. Unopened manifest fields are omitted. Human stderr and the process exit
+code are unchanged. The `run` command has no `--json` option. Argument-parser errors exit 64 and
+print usage to stderr without a JSON document. Check stdout before parsing it.
 
 ~~~json
 {
@@ -87,9 +88,10 @@ before parsing it.
 }
 ~~~
 
-Match code, field, and exit_code. Treat message, hint, ref, and line as advisory. field is a dotted
-manifest path when one exists. line is a 1-based TOML line when parsing preserved a span. fatal is
-present only when true and means later checks may have been skipped; it is absent instead of false.
+Match `code`, `field`, and `exit_code`. Treat `message`, `hint`, `ref`, and `line` as advisory.
+When present, `field` is a dotted manifest path. `line` is a 1-based TOML line when parsing retained
+a source span. `fatal` appears only when true and means later checks may have been skipped. FlowRs
+omits it when false.
 A clean check returns `{"ok":true,"exit_code":0,"diagnostics":[]}`. Warnings alone leave
 `ok` true and `exit_code` zero. FlowRs omits `warnings` when empty. A failure outside the
 diagnostic contract, including a failed make command, can have an empty `diagnostics` array.
@@ -98,7 +100,7 @@ Check stderr for the cause.
 Validation collects independent structural findings in deterministic order. A TOML parse failure
 usually yields one diagnostic because parsing stops before validation.
 
-## Diagnostic Codes
+## Diagnostic codes
 
 **Whole-manifest and syntax**
 
@@ -240,6 +242,9 @@ usually yields one diagnostic because parsing stops before validation.
 | `invalid_param_override` | A `-p` override is not `KEY=VALUE`, or its key is empty. |
 | `buildable_program` | Warning. A declared direct program is missing and a Makefile may build it. |
 | `missing_inputs_section` | Warning. The pipeline declares tracked inputs but the README lacks a literal `## Inputs` section. |
+| `missing_bash_stdlib` | Warning. A present Bash unit has no `stdlib/bash/flowrs.sh`, so FlowRs helper functions are unavailable. |
+| `resume_warning` | A non-fatal resume change or retained-result finding recorded in `status.json.warnings`. |
+| `cache_disabled` | Cache transport was disabled after a filesystem failure and recorded in `status.json.warnings`. |
 | `missing_hook_script` | A declared hook file is missing from `hooks/`. |
 | `missing_step_executable` | A declared step program is missing from `steps/`. |
 | `environment_check_failed` | `inspect --check-environment` found a required tool, package, or shared library missing. One diagnostic per missing item. |
