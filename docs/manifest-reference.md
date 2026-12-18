@@ -45,7 +45,9 @@ steps must not depend on directory existence, emptiness, or listing order.
 FlowRs traverses the tree to find candidate files and skips unmatched files before adding their
 metadata to the fingerprint. A run fails with `input_include_no_match` when the union matches no
 trackable files. Run `flowrs inspect PIPELINE -i INPUT_DIR` to compare
-the declaration with a real input tree. Reads outside the declared set can produce stale cache hits.
+the declaration with a real input tree. Add `--json` for structured fingerprint totals, per-pattern
+counts, untracked files, and ignored symlinks. This reconciliation result has a separate JSON shape
+from the manifest projection. Reads outside the declared set can produce stale cache hits.
 Document layout and symlink assumptions in the pipeline's `README.md`, and list result-affecting
 parameter values outside `-i` in the `cache_key` of every cached step whose outputs they affect.
 When an uncached producer's output feeds a cached descendant, declare the relevant parameter on the
@@ -273,11 +275,15 @@ in CLI strings. Parameter strings cannot contain NUL.
 
 <a id="detector--a-computed-default"></a>
 
-Use `flowrs inspect` to see whether a parameter is required and which values it accepts. Its JSON
-`effective` array contains one entry for each reachable profile, or one entry without `profile` when
-there are no profiles. Each entry can include `required`, `default`, `lower` and `upper` endpoints
-with `exclusive` flags, and an increment with its anchor. Optional fields are omitted when they do
-not apply.
+Use `flowrs inspect` to review the manifest without re-reading TOML. Its JSON projection includes
+`input.include`, the declared `collections` with their `source`, `id_column`, and optional `format`,
+and nonempty `requires` lists for tools and Python or R packages. The `parameters` entries show
+whether a value is required and which values it accepts. Each parameter's `effective` array
+contains one entry for each reachable profile, or one entry without `profile` when there are no
+profiles. Each entry can include `required`, `default`, `lower` and `upper` endpoints with
+`exclusive` flags, and an increment with its anchor. Optional fields are omitted when they do not
+apply. `flowrs inspect PIPELINE -i INPUT_DIR --json` returns the separate input reconciliation
+result rather than this manifest projection.
 
 Each step includes `cache: true` when result reuse is enabled. A nonempty `cache_key` is valid only
 when `cache = true`.
